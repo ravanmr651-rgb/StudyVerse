@@ -141,11 +141,11 @@ private class SolarSystemRenderer : GLSurfaceView.Renderer {
     }
 
     private fun drawOrbit(radius: Float, rotation: Float, color: FloatArray) {
+        GLES20.glUseProgram(program)
         Matrix.setIdentityM(model, 0)
         Matrix.rotateM(model, 0, rotation, 0f, 1f, 0f)
         Matrix.scaleM(model, 0, radius, 1f, radius)
         applyMatrices()
-        GLES20.glUseProgram(program)
         GLES20.glUniform4fv(colorHandle, 1, color, 0)
         GLES20.glUniform1f(emissiveHandle, 0.1f)
         GLES20.glEnableVertexAttribArray(positionHandle)
@@ -156,8 +156,8 @@ private class SolarSystemRenderer : GLSurfaceView.Renderer {
     }
 
     private fun drawSphere(color: FloatArray, emissive: Float) {
-        applyMatrices()
         GLES20.glUseProgram(program)
+        applyMatrices()
         GLES20.glUniform4fv(colorHandle, 1, color, 0)
         GLES20.glUniform1f(emissiveHandle, emissive)
         GLES20.glEnableVertexAttribArray(positionHandle)
