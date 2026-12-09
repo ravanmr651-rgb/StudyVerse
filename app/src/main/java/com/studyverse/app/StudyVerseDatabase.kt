@@ -26,10 +26,8 @@ class StudyVerseDatabase(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "studyverse.db", null, 1) {
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS messages")
-        db.execSQL("DROP TABLE IF EXISTS study_groups")
-        db.execSQL("DROP TABLE IF EXISTS notes")
-        onCreate(db)
+        // Keep existing student notes and chat history intact.
+        // Add explicit, versioned ALTER TABLE migrations here when the schema evolves.
     }
 
     override fun onCreate(db: SQLiteDatabase) {
