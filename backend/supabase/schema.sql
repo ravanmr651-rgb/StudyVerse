@@ -97,11 +97,7 @@ create policy "authors delete their notes"
 on public.study_notes for delete to authenticated using (author_id = auth.uid());
 
 create policy "public groups and own groups readable"
-on public.study_groups for select to authenticated using (
-  is_public or created_by = auth.uid() or exists (
-    select 1 from public.group_members gm where gm.group_id = id and gm.user_id = auth.uid()
-  )
-);
+on public.study_groups for select to authenticated using (is_public or created_by = auth.uid());
 create policy "students create groups"
 on public.study_groups for insert to authenticated with check (created_by = auth.uid());
 create policy "group owners update groups"
