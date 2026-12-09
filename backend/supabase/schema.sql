@@ -1,0 +1,151 @@
+-- StudyVerse hosted-backend schema (Supabase/Postgres)
+-- Apply in a new Supabase project's SQL editor after enabling Supabase Auth.
+create extension if not exists pgcrypto;
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null,
+  class_level text not null default 'Class 10',
+  avatar_url text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.study_notes (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null,
+  class_level text not null,
+  subject text not null,
+  chapter text not null,
+  body text not null,
+  resource_url text,
+  is_published boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.study_groups (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid not null references public.profiles(id) on delete cascade,
+  name text not null,
+  description text not null default '',
+  class_level text not null default 'All classes',
+  is_public boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.group_members (
+  group_id uuid not null references public.study_groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  role text not null default 'member' check (role in ('owner', 'moderator', 'member')),
+  joined_at timestamptz not null default now(),
+  primary key (group_id, user_id)
+);
+
+create table if not exists public.group_messages (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.study_groups(id) on delete cascade,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 10000),
+  attachment_url text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.direct_messages (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  recipient_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 10000),
+  created_at timestamptz not null default now(),
+  constraint direct_message_not_self check (sender_id <> recipient_id)
+);
+
+create table if not exists public.saved_notes (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  note_id uuid not null references public.study_notes(id) on delete cascade,
+  saved_at timestamptz not null default now(),
+  primary key (user_id, note_id)
+);
+
+create index if not exists study_notes_chapter_idx on public.study_notes(class_level, subject, chapter);
+create index if not exists study_notes_author_idx on public.study_notes(author_id);
+create index if not exists group_messages_group_time_idx on public.group_messages(group_id, created_at);
+create index if not exists direct_messages_participants_idx on public.direct_messages(sender_id, recipient_id, created_at);
+
+alter table public.profiles enable row level security;
+alter table public.study_notes enable row level security;
+alter table public.study_groups enable row level security;
+alter table public.group_members enable row level security;
+alter table public.group_messages enable row level security;
+alter table public.direct_messages enable row level security;
+alter table public.saved_notes enable row level security;
+
+create policy "profiles visible to signed-in students"
+on public.profiles for select to authenticated using (true);
+create policy "students create own profile"
+on public.profiles for insert to authenticated with check (id = auth.uid());
+create policy "students update own profile"
+on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+create policy "published notes readable by students"
+on public.study_notes for select to authenticated using (is_published or author_id = auth.uid());
+create policy "students publish their own notes"
+on public.study_notes for insert to authenticated with check (author_id = auth.uid());
+create policy "authors update their notes"
+on public.study_notes for update to authenticated using (author_id = auth.uid()) with check (author_id = auth.uid());
+create policy "authors delete their notes"
+on public.study_notes for delete to authenticated using (author_id = auth.uid());
+
+create policy "public groups and own groups readable"
+on public.study_groups for select to authenticated using (
+  is_public or created_by = auth.uid() or exists (
+    select 1 from public.group_members gm where gm.group_id = id and gm.user_id = auth.uid()
+  )
+);
+create policy "students create groups"
+on public.study_groups for insert to authenticated with check (created_by = auth.uid());
+create policy "group owners update groups"
+on public.study_groups for update to authenticated using (created_by = auth.uid()) with check (created_by = auth.uid());
+create policy "group owners delete groups"
+on public.study_groups for delete to authenticated using (created_by = auth.uid());
+
+create policy "members can view group membership"
+on public.group_members for select to authenticated using (
+  user_id = auth.uid() or exists (
+    select 1 from public.study_groups g where g.id = group_id and g.created_by = auth.uid()
+  )
+);
+create policy "students join open groups or owners add members"
+on public.group_members for insert to authenticated with check (
+  user_id = auth.uid() and exists (
+    select 1 from public.study_groups g
+    where g.id = group_id and (g.is_public or g.created_by = auth.uid())
+  )
+);
+create policy "members may leave or owners remove members"
+on public.group_members for delete to authenticated using (
+  user_id = auth.uid() or exists (
+    select 1 from public.study_groups g where g.id = group_id and g.created_by = auth.uid()
+  )
+);
+
+create policy "group members read messages"
+on public.group_messages for select to authenticated using (
+  exists (select 1 from public.group_members gm where gm.group_id = group_id and gm.user_id = auth.uid())
+);
+create policy "group members send as themselves"
+on public.group_messages for insert to authenticated with check (
+  sender_id = auth.uid() and exists (
+    select 1 from public.group_members gm where gm.group_id = group_id and gm.user_id = auth.uid()
+  )
+);
+create policy "senders delete own group messages"
+on public.group_messages for delete to authenticated using (sender_id = auth.uid());
+
+create policy "direct message participants read"
+on public.direct_messages for select to authenticated using (sender_id = auth.uid() or recipient_id = auth.uid());
+create policy "students send direct messages as themselves"
+on public.direct_messages for insert to authenticated with check (sender_id = auth.uid());
+
+create policy "students manage their saved notes"
+on public.saved_notes for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
