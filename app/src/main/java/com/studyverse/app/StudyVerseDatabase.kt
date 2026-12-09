@@ -25,6 +25,13 @@ data class ChatMessage(
 class StudyVerseDatabase(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "studyverse.db", null, 1) {
 
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS messages")
+        db.execSQL("DROP TABLE IF EXISTS study_groups")
+        db.execSQL("DROP TABLE IF EXISTS notes")
+        onCreate(db)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE notes (
             _id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
