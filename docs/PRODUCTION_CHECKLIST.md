@@ -16,7 +16,7 @@
 5. Add push notifications (FCM) and moderation/reporting tools.
 6. Deploy a protected AI proxy described in backend/ai-proxy/README.md and configure its HTTPS URL in Tutor.
 7. Replace sample curriculum lists with the actual board, class and textbook catalog.
-8. Integrate a real-time 3D engine scene for manipulable science models, then test it on low/mid/high-end devices.
+8. Extend the existing OpenGL ES 3D solar-system scene with more science models (for example atoms, anatomy and optics), then test it on low/mid/high-end devices.
 
 Do not place Supabase service-role keys or model-provider secrets in the APK. Use Android client-safe public configuration and enforce access with Auth + database/storage row-level security.
 
