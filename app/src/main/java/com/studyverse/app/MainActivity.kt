@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -521,37 +522,16 @@ private fun Metric(label: String, value: String) {
 
 @Composable
 private fun SolarSystemExperiment() {
-    var rotation by remember { mutableFloatStateOf(0f) }
-    var speed by remember { mutableFloatStateOf(1f) }
     Column {
-        Text("Solar System Explorer", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Drag the scene or adjust orbital phase to explore a simplified orbital model.", color = Muted)
+        Text("Solar System Explorer · 3D", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Drag across the scene to rotate the solar system. Planets orbit around the sun in a real OpenGL ES 3D view.", color = Muted)
         Spacer(Modifier.height(10.dp))
-        Canvas(Modifier.fillMaxWidth().height(245.dp).background(SurfaceDark, RoundedCornerShape(20.dp)).pointerInput(Unit) {
-            detectDragGestures { _, drag -> rotation = (rotation + drag.x * 0.5f) % 360f }
-        }) {
-            val center = Offset(size.width / 2, size.height / 2)
-            rotate(rotation, center) {
-                val maxRadius = size.minDimension * 0.43f
-                listOf(0.22f, 0.34f, 0.46f, 0.60f, 0.77f).forEach { factor ->
-                    drawCircle(Color.White.copy(alpha = 0.18f), radius = maxRadius * factor, center = center, style = Stroke(width = 1.5f))
-                }
-                drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF3B0), Color(0xFFFFA12B), Color(0xFFB74416)), center, maxRadius * 0.17f), radius = maxRadius * 0.17f, center = center)
-                val colors = listOf(Color(0xFF7CC6FF), Color(0xFFDFB47A), Color(0xFFDE7777), Color(0xFFB5A7E8), Color(0xFF8BC6A2))
-                val factors = listOf(0.22f, 0.34f, 0.46f, 0.60f, 0.77f)
-                factors.forEachIndexed { index, factor ->
-                    val angle = (rotation * speed + index * 69f) * (PI.toFloat() / 180f)
-                    val radius = maxRadius * factor
-                    val p = Offset(center.x + kotlin.math.cos(angle) * radius, center.y + kotlin.math.sin(angle) * radius * 0.72f)
-                    drawCircle(Brush.radialGradient(listOf(Color.White, colors[index], colors[index].copy(alpha = 0.25f)), p - Offset(5f, 6f), 18f), 9f + index * 1.6f, p)
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp)); Text("Orbital phase", color = Color.White)
-        Slider(rotation, { rotation = it }, valueRange = 0f..360f)
-        Text("Time scale", color = Color.White)
-        Slider(speed, { speed = it }, valueRange = 0.2f..3f)
-        Text("Planet sizes and distances are illustrative, not to scale.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        AndroidView(
+            factory = { context -> StudyVerseSolarSystemView(context) },
+            modifier = Modifier.fillMaxWidth().height(320.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Planet sizes and orbital distances are illustrative, not to scale. Touch and drag to inspect the model from different angles.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
