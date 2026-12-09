@@ -360,8 +360,7 @@ private fun ProfileSetupScreen(
         Starfield(Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp)) {
             Spacer(Modifier.height(40.dp))
-            Text("Let's build your
-student profile.",color=TextMain,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Black)
+            Text("Let's build your\nstudent profile.",color=TextMain,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Black)
             Spacer(Modifier.height(8.dp))
             Text("This is how classmates will find you.",color=TextMuted)
             Spacer(Modifier.height(24.dp))
@@ -596,8 +595,7 @@ private fun ScienceLabScreen() {
                     Column {
                         Text("VIRTUAL LAB  •  3D WORKBENCH",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=1.2.sp)
                         Spacer(Modifier.height(7.dp))
-                        Text("Your experiment,
-your decisions.",color=TextMain,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black)
+                        Text("Your experiment,\nyour decisions.",color=TextMain,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black)
                         Text("Choose apparatus, assemble the setup and run a live simulation.",color=Color.White.copy(alpha=.75f),style=MaterialTheme.typography.bodySmall)
                     }
                 }
