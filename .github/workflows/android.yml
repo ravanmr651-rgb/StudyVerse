@@ -14,7 +14,11 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
-      - run: gradle assembleDebug
+      - name: Build debug APK
+        run: gradle assembleDebug
+        env:
+          STUDYVERSE_SUPABASE_URL: ${{ secrets.STUDYVERSE_SUPABASE_URL }}
+          STUDYVERSE_SUPABASE_ANON_KEY: ${{ secrets.STUDYVERSE_SUPABASE_ANON_KEY }}
       - uses: actions/upload-artifact@v4
         with:
           name: studyverse-debug-apk

@@ -1,35 +1,26 @@
 # StudyVerse
 
-StudyVerse is an Android-first student learning app built with Kotlin and Jetpack Compose.
+StudyVerse is an Android learning space with a premium animated UI, NCERT-linked learning library, practical simulations, notes and student community features.
 
-## Implemented in this branch
+## Current build
 
-- First-launch learner profile (display name and class), saved locally.
-- Offline-first SQLite storage for study notes, groups and messages.
-- Notes: create, search, save/bookmark, delete and share through Android's share sheet, with author attribution.
-- Library: class 9–12 selector, subject filters and chapter-to-notes navigation.
-- Community: create study groups and use persistent local group/direct-chat conversations.
-- AI Tutor: configurable HTTPS proxy client using an OpenAI-compatible chat-completions response format. No private API key is embedded in the APK.
-- Science Lab: adjustable Ohm's law circuit, a touch-rotatable OpenGL ES 3D solar system and a pendulum with a calculated time period.
-- Custom StudyVerse vector launcher icon.
-- GitHub Actions debug APK workflow.
+- Android Kotlin + Jetpack Compose; min SDK 24.
+- Animated sign-in/onboarding UI for email OTP and phone OTP (Supabase Auth required).
+- Student profile: name, age, class and unique username.
+- Username-based student search and direct chat (Supabase configuration required).
+- Offline Demo Mode for exploring the app without a backend.
+- Science Lab with 45 practical/activity cards across Classes 9–12, interactive controls and a rotatable animated OpenGL ES workbench.
+- Local notes and sample study-room chat.
+- AI Doubt Solver / Tutor screen removed.
 
 ## Build
 
-Open in Android Studio with JDK 17 and Android SDK 35. The Actions workflow also builds an app-debug.apk and uploads it as studyverse-debug-apk.
+GitHub Actions builds the debug APK on pushes to `main` and `feature/**` branches. Open the Actions run and download the `studyverse-debug-apk` artifact.
 
-## Important scope and backend setup
+## Cloud configuration
 
-This branch is a functional **single-device/offline MVP**, not yet a production multi-user service. Local groups and chat are not synced to other phones. Chapter lists are sample curriculum mappings, not a complete official textbook database. The solar-system experience renders 3D sphere geometry through OpenGL ES 2.0; circuit and pendulum experiments are interactive 2D simulations. Additional 3D science models remain to be built.
+See [backend setup](docs/BACKEND_SETUP.md). Do not commit secrets or a Supabase service-role key.
 
-A Supabase schema and row-level-security policies are provided in backend/supabase/schema.sql for profiles, published notes, study groups, group membership, messages, bookmarks and direct messages. The Android app still needs a Supabase project URL/anon key, authentication flow and repository sync implementation before cross-device community features can go live.
+## Scope note
 
-For AI answers, configure the Tutor screen with an HTTPS backend endpoint that accepts:
-- POST JSON body containing model and messages
-- OpenAI-compatible response JSON at choices[0].message.content
-
-Keep provider secrets on that server. Do not put a private model API key in the Android app.
-
-Package: com.studyverse.app
-
-Branch: feature/studyverse-complete-mvp
+The initial 45 experiment cards are a chapter-linked starter catalogue, not a fully audited exhaustive list of every NCERT experiment or school practical for every book edition. The shared 3D workbench and controls are educational simulations, not a substitute for supervised lab procedures. Production rollout still needs curriculum audit, device testing, realtime messaging/push, moderation and accessibility review.

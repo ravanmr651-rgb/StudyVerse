@@ -1,5 +1,5 @@
--- StudyVerse hosted-backend schema (Supabase/Postgres)
--- Apply in a new Supabase project's SQL editor after enabling Supabase Auth.
+-- StudyVerse hosted-backend schema (Supabase/Postgres).
+-- Run this file in the SQL Editor of a Supabase project after enabling Auth.
 create extension if not exists pgcrypto;
 
 create table if not exists public.profiles (
@@ -8,6 +8,19 @@ create table if not exists public.profiles (
   class_level text not null default 'Class 10',
   avatar_url text,
   created_at timestamptz not null default now()
+);
+
+-- Public directory fields only. Contact details stay in Supabase Auth.
+alter table public.profiles add column if not exists username text;
+create unique index if not exists profiles_username_lower_uidx
+  on public.profiles (lower(username)) where username is not null;
+create index if not exists profiles_username_search_idx on public.profiles (username);
+
+-- Age is private and readable only by its owner; students are minors in many classes.
+create table if not exists public.student_private_profiles (
+  id uuid primary key references public.profiles(id) on delete cascade,
+  age integer not null check (age between 10 and 25),
+  updated_at timestamptz not null default now()
 );
 
 create table if not exists public.study_notes (
@@ -60,6 +73,16 @@ create table if not exists public.direct_messages (
   constraint direct_message_not_self check (sender_id <> recipient_id)
 );
 
+create table if not exists public.friendships (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  friend_id uuid not null references public.profiles(id) on delete cascade,
+  status text not null default 'accepted' check (status in ('pending', 'accepted', 'blocked')),
+  created_at timestamptz not null default now(),
+  constraint friendship_not_self check (user_id <> friend_id),
+  constraint friendship_unique_pair unique (user_id, friend_id)
+);
+
 create table if not exists public.saved_notes (
   user_id uuid not null references public.profiles(id) on delete cascade,
   note_id uuid not null references public.study_notes(id) on delete cascade,
@@ -71,53 +94,81 @@ create index if not exists study_notes_chapter_idx on public.study_notes(class_l
 create index if not exists study_notes_author_idx on public.study_notes(author_id);
 create index if not exists group_messages_group_time_idx on public.group_messages(group_id, created_at);
 create index if not exists direct_messages_participants_idx on public.direct_messages(sender_id, recipient_id, created_at);
+create index if not exists friendships_user_idx on public.friendships(user_id, status);
+create index if not exists friendships_friend_idx on public.friendships(friend_id, status);
 
 alter table public.profiles enable row level security;
+alter table public.student_private_profiles enable row level security;
 alter table public.study_notes enable row level security;
 alter table public.study_groups enable row level security;
 alter table public.group_members enable row level security;
 alter table public.group_messages enable row level security;
 alter table public.direct_messages enable row level security;
+alter table public.friendships enable row level security;
 alter table public.saved_notes enable row level security;
 
+drop policy if exists "profiles visible to signed-in students" on public.profiles;
 create policy "profiles visible to signed-in students"
 on public.profiles for select to authenticated using (true);
+drop policy if exists "students create own profile" on public.profiles;
 create policy "students create own profile"
 on public.profiles for insert to authenticated with check (id = auth.uid());
+drop policy if exists "students update own profile" on public.profiles;
 create policy "students update own profile"
 on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
 
+
+drop policy if exists "students read own private profile" on public.student_private_profiles;
+create policy "students read own private profile"
+on public.student_private_profiles for select to authenticated using (id = auth.uid());
+drop policy if exists "students create own private profile" on public.student_private_profiles;
+create policy "students create own private profile"
+on public.student_private_profiles for insert to authenticated with check (id = auth.uid());
+drop policy if exists "students update own private profile" on public.student_private_profiles;
+create policy "students update own private profile"
+on public.student_private_profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+drop policy if exists "published notes readable by students" on public.study_notes;
 create policy "published notes readable by students"
 on public.study_notes for select to authenticated using (is_published or author_id = auth.uid());
+drop policy if exists "students publish their own notes" on public.study_notes;
 create policy "students publish their own notes"
 on public.study_notes for insert to authenticated with check (author_id = auth.uid());
+drop policy if exists "authors update their notes" on public.study_notes;
 create policy "authors update their notes"
 on public.study_notes for update to authenticated using (author_id = auth.uid()) with check (author_id = auth.uid());
+drop policy if exists "authors delete their notes" on public.study_notes;
 create policy "authors delete their notes"
 on public.study_notes for delete to authenticated using (author_id = auth.uid());
 
+drop policy if exists "public groups and own groups readable" on public.study_groups;
 create policy "public groups and own groups readable"
 on public.study_groups for select to authenticated using (is_public or created_by = auth.uid());
+drop policy if exists "students create groups" on public.study_groups;
 create policy "students create groups"
 on public.study_groups for insert to authenticated with check (created_by = auth.uid());
+drop policy if exists "group owners update groups" on public.study_groups;
 create policy "group owners update groups"
 on public.study_groups for update to authenticated using (created_by = auth.uid()) with check (created_by = auth.uid());
+drop policy if exists "group owners delete groups" on public.study_groups;
 create policy "group owners delete groups"
 on public.study_groups for delete to authenticated using (created_by = auth.uid());
 
+drop policy if exists "members can view group membership" on public.group_members;
 create policy "members can view group membership"
 on public.group_members for select to authenticated using (
   user_id = auth.uid() or exists (
     select 1 from public.study_groups g where g.id = group_id and g.created_by = auth.uid()
   )
 );
+drop policy if exists "students join open groups or owners add members" on public.group_members;
 create policy "students join open groups or owners add members"
 on public.group_members for insert to authenticated with check (
   user_id = auth.uid() and exists (
-    select 1 from public.study_groups g
-    where g.id = group_id and (g.is_public or g.created_by = auth.uid())
+    select 1 from public.study_groups g where g.id = group_id and (g.is_public or g.created_by = auth.uid())
   )
 );
+drop policy if exists "members may leave or owners remove members" on public.group_members;
 create policy "members may leave or owners remove members"
 on public.group_members for delete to authenticated using (
   user_id = auth.uid() or exists (
@@ -125,23 +176,44 @@ on public.group_members for delete to authenticated using (
   )
 );
 
+drop policy if exists "group members read messages" on public.group_messages;
 create policy "group members read messages"
 on public.group_messages for select to authenticated using (
   exists (select 1 from public.group_members gm where gm.group_id = group_id and gm.user_id = auth.uid())
 );
+drop policy if exists "group members send as themselves" on public.group_messages;
 create policy "group members send as themselves"
 on public.group_messages for insert to authenticated with check (
-  sender_id = auth.uid() and exists (
-    select 1 from public.group_members gm where gm.group_id = group_id and gm.user_id = auth.uid()
-  )
+  sender_id = auth.uid() and exists (select 1 from public.group_members gm where gm.group_id = group_id and gm.user_id = auth.uid())
 );
+drop policy if exists "senders delete own group messages" on public.group_messages;
 create policy "senders delete own group messages"
 on public.group_messages for delete to authenticated using (sender_id = auth.uid());
 
+drop policy if exists "direct message participants read" on public.direct_messages;
 create policy "direct message participants read"
 on public.direct_messages for select to authenticated using (sender_id = auth.uid() or recipient_id = auth.uid());
+drop policy if exists "students send direct messages as themselves" on public.direct_messages;
 create policy "students send direct messages as themselves"
-on public.direct_messages for insert to authenticated with check (sender_id = auth.uid());
+on public.direct_messages for insert to authenticated with check (
+  sender_id = auth.uid() and exists (
+    select 1 from public.friendships f
+    where f.status = 'accepted'
+      and ((f.user_id = auth.uid() and f.friend_id = recipient_id)
+        or (f.friend_id = auth.uid() and f.user_id = recipient_id))
+  )
+);
 
+drop policy if exists "students manage their friendships" on public.friendships;
+create policy "students manage their friendships"
+on public.friendships for select to authenticated using (user_id = auth.uid() or friend_id = auth.uid());
+drop policy if exists "students add a friend" on public.friendships;
+create policy "students add a friend"
+on public.friendships for insert to authenticated with check (user_id = auth.uid() and status = 'accepted');
+drop policy if exists "students remove own friendships" on public.friendships;
+create policy "students remove own friendships"
+on public.friendships for delete to authenticated using (user_id = auth.uid());
+
+drop policy if exists "students manage their saved notes" on public.saved_notes;
 create policy "students manage their saved notes"
 on public.saved_notes for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

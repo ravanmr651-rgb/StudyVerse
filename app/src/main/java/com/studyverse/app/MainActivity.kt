@@ -7,43 +7,68 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
-private val Night = Color(0xFF080D1A)
-private val SurfaceDark = Color(0xFF151D31)
-private val Violet = Color(0xFF9D8CFF)
-private val Aqua = Color(0xFF5DE1E6)
-private val Muted = Color(0xFFB9C2D5)
+private val Void = Color(0xFF070914)
+private val Panel = Color(0xFF11182A)
+private val Panel2 = Color(0xFF18233A)
+private val Mint = Color(0xFF65F0D0)
+private val Cyan = Color(0xFF66C7FF)
+private val Purple = Color(0xFF9B83FF)
+private val TextMain = Color(0xFFF5F6FF)
+private val TextMuted = Color(0xFFA6B0C8)
+private val Pink = Color(0xFFFF89B8)
 
 class MainActivity : ComponentActivity() {
     private lateinit var database: StudyVerseDatabase
@@ -58,526 +83,1001 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class MainTab(val label: String) {
-    HOME("Home"), LIBRARY("Library"), NOTES("Notes"), COMMUNITY("Community"), TUTOR("Tutor"), LAB("Lab")
+private enum class StudyTab(val label: String) {
+    HOME("Home"), LEARN("Learn"), LAB("Science Lab"), CHAT("Friends"), NOTES("Notes")
 }
 
 @Composable
 private fun StudyVerseApp(database: StudyVerseDatabase) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("studyverse_profile", Context.MODE_PRIVATE) }
-    var currentTab by remember { mutableStateOf(MainTab.HOME) }
-    var profileName by remember { mutableStateOf(prefs.getString("name", "") ?: "") }
-    var profileClass by remember { mutableStateOf(prefs.getString("class", "Class 10") ?: "Class 10") }
-    var showProfile by remember { mutableStateOf(profileName.isBlank()) }
-    var noteFilter by remember { mutableStateOf("") }
-    var refresh by remember { mutableIntStateOf(0) }
+    var signedIn by remember { mutableStateOf(prefs.getBoolean("signed_in", false)) }
+    var profileReady by remember { mutableStateOf(prefs.getBoolean("profile_ready", false)) }
+    var isDemo by remember { mutableStateOf(prefs.getBoolean("demo_mode", false)) }
+    var accessToken by remember { mutableStateOf(prefs.getString("access_token", "") ?: "") }
+    var userId by remember { mutableStateOf(prefs.getString("user_id", "") ?: "") }
+    var loginIdentifier by remember { mutableStateOf(prefs.getString("login_identifier", "") ?: "") }
+    var loginIsPhone by remember { mutableStateOf(prefs.getBoolean("login_is_phone", false)) }
+    var displayName by remember { mutableStateOf(prefs.getString("display_name", "") ?: "") }
+    var username by remember { mutableStateOf(prefs.getString("username", "") ?: "") }
+    var age by remember { mutableIntStateOf(prefs.getInt("age", 15)) }
+    var grade by remember { mutableStateOf(prefs.getString("class_level", "Class 10") ?: "Class 10") }
+    var otpSent by remember { mutableStateOf(false) }
+    var authBusy by remember { mutableStateOf(false) }
+    var authMessage by remember { mutableStateOf("") }
+    var authError by remember { mutableStateOf(false) }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Violet, secondary = Aqua, background = Night, surface = SurfaceDark, onPrimary = Night)) {
-        Scaffold(containerColor = Night, bottomBar = {
-            NavigationBar(containerColor = SurfaceDark, contentColor = Color.White) {
-                MainTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = currentTab == tab, onClick = { currentTab = tab },
-                        icon = {
-                            Icon(when (tab) {
-                                MainTab.HOME -> Icons.Default.Home
-                                MainTab.LIBRARY -> Icons.Default.MenuBook
-                                MainTab.NOTES -> Icons.Default.Description
-                                MainTab.COMMUNITY -> Icons.Default.Groups
-                                MainTab.TUTOR -> Icons.Default.AutoAwesome
-                                MainTab.LAB -> Icons.Default.Science
-                            }, contentDescription = tab.label)
-                        },
-                        label = { Text(tab.label, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Aqua, selectedTextColor = Aqua, indicatorColor = Violet.copy(alpha = 0.18f), unselectedIconColor = Muted, unselectedTextColor = Muted)
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Mint, secondary = Purple, tertiary = Cyan,
+            background = Void, surface = Panel, onPrimary = Void,
+            onBackground = TextMain, onSurface = TextMain
+        )
+    ) {
+        when {
+            !signedIn -> LoginScreen(
+                configured = StudyVerseBackend.isConfigured,
+                otpSent = otpSent, busy = authBusy, message = authMessage, error = authError,
+                onSendOtp = { identifier, isPhone ->
+                    authBusy = true; authMessage = ""; authError = false
+                    performAsync(
+                        work = { StudyVerseBackend.sendOtp(identifier, isPhone) },
+                        onResult = { result ->
+                            authBusy = false
+                            result.onSuccess {
+                                loginIdentifier = identifier.trim(); loginIsPhone = isPhone
+                                prefs.edit().putString("login_identifier", loginIdentifier).putBoolean("login_is_phone", isPhone).apply()
+                                otpSent = true
+                                authMessage = "Verification code sent. Check your inbox or SMS."
+                            }.onFailure { authError = true; authMessage = it.message ?: "Could not send the code." }
+                        }
                     )
-                }
-            }
-        }) { insets ->
-            Box(Modifier.fillMaxSize().padding(insets)) {
-                when (currentTab) {
-                    MainTab.HOME -> HomeScreen(profileName, profileClass, { showProfile = true }, { currentTab = it })
-                    MainTab.LIBRARY -> LibraryScreen(profileClass) { noteFilter = it; currentTab = MainTab.NOTES }
-                    MainTab.NOTES -> NotesScreen(database, profileName.ifBlank { "Student" }, noteFilter, refresh) { refresh++ }
-                    MainTab.COMMUNITY -> CommunityScreen(database, profileName.ifBlank { "Student" }, refresh) { refresh++ }
-                    MainTab.TUTOR -> TutorScreen(prefs)
-                    MainTab.LAB -> LabScreen()
-                }
-                if (showProfile) ProfileDialog(profileName, profileClass, profileName.isBlank(),
-                    { name, className ->
-                        profileName = name; profileClass = className
-                        prefs.edit().putString("name", name).putString("class", className).apply()
-                        showProfile = false
-                    }, { if (profileName.isNotBlank()) showProfile = false })
-            }
-        }
-    }
-}
-
-@Composable
-private fun PageHeader(title: String, subtitle: String, trailing: @Composable (() -> Unit)? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-            Spacer(Modifier.height(4.dp)); Text(subtitle, color = Muted, style = MaterialTheme.typography.bodyMedium)
-        }
-        trailing?.invoke()
-    }
-}
-
-@Composable
-private fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Night).verticalScroll(rememberScrollState()).padding(18.dp), content = content)
-}
-
-@Composable
-private fun SectionTitle(title: String) {
-    Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(10.dp))
-}
-
-@Composable
-private fun FeatureCard(title: String, description: String, tag: String? = null, onClick: (() -> Unit)? = null) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold)
-                if (tag != null) Text(tag, color = Aqua, style = MaterialTheme.typography.labelMedium)
-            }
-            Spacer(Modifier.height(6.dp)); Text(description, color = Muted, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun HomeScreen(profileName: String, profileClass: String, onProfile: () -> Unit, onNavigate: (MainTab) -> Unit) {
-    PageColumn {
-        PageHeader("StudyVerse", "Your learning universe") {
-            IconButton(onClick = onProfile) { Icon(Icons.Default.AccountCircle, "Profile", tint = Aqua, modifier = Modifier.size(32.dp)) }
-        }
-        Spacer(Modifier.height(18.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF29234F)), shape = RoundedCornerShape(24.dp)) {
-            Column(Modifier.padding(20.dp)) {
-                Text("WELCOME BACK", color = Aqua, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text(profileName.ifBlank { "Student" }, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-                Text(profileClass, color = Muted)
-                Spacer(Modifier.height(12.dp)); Text("Learn together. Share knowledge. Discover more.", color = Color.White)
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = { onNavigate(MainTab.LIBRARY) }) { Icon(Icons.Default.MenuBook, null); Spacer(Modifier.width(8.dp)); Text("Open my library") }
-            }
-        }
-        Spacer(Modifier.height(22.dp)); SectionTitle("Your study space")
-        FeatureCard("Shared notes", "Create chapter notes, search resources and save useful material.", "NOTES") { onNavigate(MainTab.NOTES) }
-        FeatureCard("Study groups & chat", "Create a study circle and keep conversations in one place.", "COMMUNITY") { onNavigate(MainTab.COMMUNITY) }
-        FeatureCard("AI Study Tutor", "Ask questions and get step-by-step help through your configured AI service.", "TUTOR") { onNavigate(MainTab.TUTOR) }
-        FeatureCard("Interactive Science Lab", "Change circuit values, explore planetary motion and test a pendulum.", "LAB") { onNavigate(MainTab.LAB) }
-        Spacer(Modifier.height(12.dp))
-        Text("Your notes and community activity are saved on this device in this offline-first build.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-private fun chaptersFor(subject: String): List<String> = when (subject) {
-    "Mathematics" -> listOf("Real Numbers", "Polynomials", "Pair of Linear Equations", "Quadratic Equations", "Arithmetic Progressions", "Triangles", "Coordinate Geometry", "Trigonometry")
-    "Science" -> listOf("Chemical Reactions", "Acids, Bases and Salts", "Life Processes", "Light – Reflection and Refraction", "Electricity", "Magnetic Effects of Current")
-    "English" -> listOf("Reading Skills", "Writing Skills", "Grammar", "Literature")
-    else -> listOf("History", "Geography", "Civics", "Economics")
-}
-
-@Composable
-private fun LibraryScreen(profileClass: String, onBrowseNotes: (String) -> Unit) {
-    var selectedClass by remember { mutableStateOf(profileClass) }
-    var selectedSubject by remember { mutableStateOf("Mathematics") }
-    PageColumn {
-        PageHeader("Study Library", "Choose a class, book and chapter")
-        Spacer(Modifier.height(18.dp)); SectionTitle("Select class")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Class 9", "Class 10", "Class 11", "Class 12").forEach { value ->
-                FilterChip(selected = selectedClass == value, onClick = { selectedClass = value }, label = { Text(value) })
-            }
-        }
-        Spacer(Modifier.height(16.dp)); SectionTitle("Subjects")
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("Mathematics", "Science").forEach { value -> FilterChip(selected = selectedSubject == value, onClick = { selectedSubject = value }, label = { Text(value) }) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("English", "Social Studies").forEach { value -> FilterChip(selected = selectedSubject == value, onClick = { selectedSubject = value }, label = { Text(value) }) }
-        }
-        Spacer(Modifier.height(14.dp))
-        FeatureCard("$selectedClass · $selectedSubject", "Textbook chapter index • Study notes • Shared resources", "BOOK")
-        SectionTitle("Chapters")
-        chaptersFor(selectedSubject).forEachIndexed { index, chapter ->
-            Card(Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onBrowseNotes(chapter) },
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(14.dp)) {
-                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("%02d".format(index + 1), color = Aqua, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(14.dp))
-                    Text(chapter, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Medium)
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Browse chapter notes", tint = Muted)
-                }
-            }
-        }
-        Text("Chapter lists are starter curriculum data. The syllabus can be mapped to your exact board and textbook edition.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun NotesScreen(database: StudyVerseDatabase, author: String, initialFilter: String, refresh: Int, onChanged: () -> Unit) {
-    var query by remember { mutableStateOf(initialFilter) }
-    var savedOnly by remember { mutableStateOf(false) }
-    var showEditor by remember { mutableStateOf(false) }
-    val notes = remember(refresh, query, savedOnly) { database.getNotes(query, savedOnly) }
-    val context = LocalContext.current
-    LaunchedEffect(initialFilter) { query = initialFilter }
-
-    PageColumn {
-        PageHeader("Notes & Resources", "Publish, discover and save chapter material") {
-            FilledIconButton(onClick = { showEditor = true }) { Icon(Icons.Default.Add, contentDescription = "Create note") }
-        }
-        Spacer(Modifier.height(14.dp))
-        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Search title, subject, chapter or text") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = !savedOnly, onClick = { savedOnly = false }, label = { Text("All notes") })
-            Spacer(Modifier.width(8.dp))
-            FilterChip(selected = savedOnly, onClick = { savedOnly = true }, label = { Text("Saved") })
-            Spacer(Modifier.weight(1f)); Text("${notes.size} items", color = Muted, style = MaterialTheme.typography.labelMedium)
-        }
-        Spacer(Modifier.height(12.dp))
-        if (notes.isEmpty()) FeatureCard("No notes found", "Create a chapter note with the + button, or change your search.")
-        notes.forEach { note ->
-            Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(note.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(5.dp))
-                    Text("${note.subject}  •  ${note.chapter}", color = Aqua, style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(9.dp)); Text(note.content, color = Muted)
-                    Spacer(Modifier.height(8.dp)); Text("Shared by ${note.author}", color = Muted, style = MaterialTheme.typography.labelSmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { database.setSaved(note.id, !note.saved); onChanged() }) {
-                            Icon(if (note.saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "Save note", tint = Aqua)
+                },
+                onVerify = { code ->
+                    authBusy = true; authMessage = ""; authError = false
+                    performAsync(
+                        work = {
+                            val session = StudyVerseBackend.verifyOtp(loginIdentifier, code, loginIsPhone)
+                            val profile = StudyVerseBackend.getMyProfile(session.userId, session.accessToken)
+                            session to profile
+                        },
+                        onResult = { result ->
+                            authBusy = false
+                            result.onSuccess { (session, profile) ->
+                                accessToken = session.accessToken; userId = session.userId; isDemo = false
+                                signedIn = true
+                                val existing = profile != null && profile.optString("username").isNotBlank()
+                                profileReady = existing
+                                if (existing) {
+                                    displayName = profile!!.optString("display_name", "Student")
+                                    username = profile.optString("username")
+                                    age = profile.optInt("age", 15)
+                                    grade = profile.optString("class_level", "Class 10")
+                                }
+                                prefs.edit()
+                                    .putBoolean("signed_in", true).putBoolean("profile_ready", existing).putBoolean("demo_mode", false)
+                                    .putString("access_token", accessToken).putString("user_id", userId)
+                                    .putString("display_name", displayName).putString("username", username)
+                                    .putInt("age", age).putString("class_level", grade).apply()
+                            }.onFailure { authError = true; authMessage = it.message ?: "Verification failed." }
                         }
-                        IconButton(onClick = {
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, note.title)
-                                putExtra(Intent.EXTRA_TEXT, "${note.title}\n${note.subject} · ${note.chapter}\n\n${note.content}\n\nShared by ${note.author}")
+                    )
+                },
+                onDemo = {
+                    isDemo = true; signedIn = true; profileReady = false
+                    accessToken = ""; userId = "local-demo"
+                    prefs.edit().putBoolean("signed_in", true).putBoolean("profile_ready", false).putBoolean("demo_mode", true)
+                        .remove("access_token").putString("user_id", userId).apply()
+                }
+            )
+            !profileReady -> ProfileSetupScreen(
+                initialName = displayName, initialAge = age, initialGrade = grade, initialUsername = username,
+                onSave = { name, newAge, newGrade, newUsername ->
+                    authBusy = true; authMessage = ""; authError = false
+                    val session = StudyVerseSession(userId, accessToken, if (!loginIsPhone) loginIdentifier else null, if (loginIsPhone) loginIdentifier else null)
+                    if (isDemo) {
+                        saveLocalProfile(prefs, name, newAge, newGrade, newUsername)
+                        displayName = name; age = newAge; grade = newGrade; username = newUsername
+                        profileReady = true; authBusy = false
+                    } else {
+                        performAsync(
+                            work = { StudyVerseBackend.saveProfile(session, name, newAge, newGrade, newUsername) },
+                            onResult = { result ->
+                                authBusy = false
+                                result.onSuccess {
+                                    saveLocalProfile(prefs, name, newAge, newGrade, newUsername)
+                                    displayName = name; age = newAge; grade = newGrade; username = newUsername
+                                    profileReady = true
+                                }.onFailure { authError = true; authMessage = it.message ?: "Could not save your profile. Username may already be taken." }
                             }
-                            context.startActivity(Intent.createChooser(share, "Share study note"))
-                        }) { Icon(Icons.Default.Share, contentDescription = "Share note", tint = Muted) }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { database.deleteNote(note.id); onChanged() }) {
-                            Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFFF8C9B)); Spacer(Modifier.width(4.dp)); Text("Delete", color = Color(0xFFFF8C9B))
-                        }
+                        )
                     }
+                },
+                busy = authBusy, message = authMessage, error = authError
+            )
+            else -> MainStudyApp(
+                database = database, prefs = prefs, displayName = displayName, username = username,
+                grade = grade, isDemo = isDemo, userId = userId, token = accessToken,
+                onSignOut = {
+                    prefs.edit().clear().apply()
+                    signedIn = false; profileReady = false; isDemo = false; accessToken = ""; userId = ""
+                    otpSent = false; authMessage = ""; displayName = ""; username = ""
                 }
-            }
-        }
-        Text("Notes created here are stored locally on this device. Remote publishing and cross-device sharing need a connected backend.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
-    if (showEditor) NoteEditorDialog(
-        onDismiss = { showEditor = false },
-        onSave = { title, subject, chapter, content ->
-            database.addNote(title, subject, chapter, content, author)
-            showEditor = false; query = ""; savedOnly = false; onChanged()
-        }
-    )
-}
-
-@Composable
-private fun NoteEditorDialog(onDismiss: () -> Unit, onSave: (String, String, String, String) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("Science") }
-    var chapter by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Create study note") },
-        text = {
-            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(title, { title = it }, label = { Text("Note title") }, singleLine = true)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Science", "Mathematics", "English").forEach { FilterChip(selected = subject == it, onClick = { subject = it }, label = { Text(it) }) }
-                }
-                OutlinedTextField(chapter, { chapter = it }, label = { Text("Chapter") }, singleLine = true)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(content, { content = it }, label = { Text("Write your notes or resource summary") }, minLines = 4)
-            }
-        },
-        confirmButton = { Button(onClick = { onSave(title, subject, chapter, content) }, enabled = title.isNotBlank() && chapter.isNotBlank() && content.isNotBlank()) { Text("Publish locally") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-private fun CommunityScreen(database: StudyVerseDatabase, currentUser: String, refresh: Int, onChanged: () -> Unit) {
-    var openedGroupId by remember { mutableStateOf<Long?>(null) }
-    var showCreate by remember { mutableStateOf(false) }
-    val groups = remember(refresh) { database.getGroups() }
-    val openedGroup = groups.firstOrNull { it.id == openedGroupId }
-    if (openedGroup == null) {
-        PageColumn {
-            PageHeader("Community", "Study circles and private conversations") {
-                FilledIconButton(onClick = { showCreate = true }) { Icon(Icons.Default.Add, contentDescription = "Create group") }
-            }
-            Spacer(Modifier.height(16.dp)); FeatureCard("Start a study group", "Create a focused group for a class, subject or exam.", "NEW")
-            groups.forEach { group ->
-                Card(Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { openedGroupId = group.id },
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(18.dp)) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (group.kind == "direct") Icons.Default.Person else Icons.Default.Groups, null, tint = Aqua, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(group.title, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(group.description, color = Muted, style = MaterialTheme.typography.bodySmall)
-                            Text(group.className, color = Aqua, style = MaterialTheme.typography.labelSmall)
-                        }
-                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
-                    }
-                }
-            }
-            Text("Groups and chats are stored on this device. Live members and cross-device messaging need a connected backend.", color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
-    } else {
-        ChatScreen(openedGroup, currentUser, remember(refresh, openedGroup.id) { database.getMessages(openedGroup.id) },
-            { openedGroupId = null }, { body -> database.sendMessage(openedGroup.id, currentUser, body); onChanged() })
-    }
-    if (showCreate) CreateGroupDialog(
-        onDismiss = { showCreate = false },
-        onCreate = { title, description, className -> database.createGroup(title, description, className); showCreate = false; onChanged() }
-    )
-}
-
-@Composable
-private fun CreateGroupDialog(onDismiss: () -> Unit, onCreate: (String, String, String) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var className by remember { mutableStateOf("Class 10") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Create study group") },
-        text = {
-            Column {
-                OutlinedTextField(title, { title = it }, label = { Text("Group name") }, singleLine = true)
-                OutlinedTextField(description, { description = it }, label = { Text("Purpose / description") }, minLines = 2)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Class 9", "Class 10", "Class 11", "Class 12").forEach { FilterChip(selected = className == it, onClick = { className = it }, label = { Text(it) }) }
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onCreate(title, description, className) }, enabled = title.isNotBlank() && description.isNotBlank()) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-private fun ChatScreen(group: StudyGroup, currentUser: String, messages: List<ChatMessage>, onBack: () -> Unit, onSend: (String) -> Unit) {
-    var draft by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Night).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text(group.title, color = Color.White, fontWeight = FontWeight.Bold)
-                Text(if (group.kind == "direct") "Direct conversation · local" else "Study group · local", color = Muted, style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            messages.forEach { message ->
-                val mine = message.sender == currentUser
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Card(colors = CardDefaults.cardColors(containerColor = if (mine) Color(0xFF39315F) else SurfaceDark),
-                        shape = RoundedCornerShape(16.dp), modifier = Modifier.widthIn(max = 300.dp).padding(vertical = 4.dp)) {
-                        Column(Modifier.padding(12.dp)) {
-                            if (!mine) Text(message.sender, color = Aqua, style = MaterialTheme.typography.labelSmall)
-                            Text(message.body, color = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Write a message…") }, maxLines = 4)
-            Spacer(Modifier.width(8.dp))
-            FilledIconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = "" } }, enabled = draft.isNotBlank()) { Icon(Icons.Default.Send, contentDescription = "Send") }
+            )
         }
     }
 }
 
-@Composable
-private fun TutorScreen(prefs: android.content.SharedPreferences) {
-    var endpoint by remember { mutableStateOf(prefs.getString("ai_endpoint", "") ?: "") }
-    var question by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    PageColumn {
-        PageHeader("AI Study Tutor", "Step-by-step help for study questions")
-        Spacer(Modifier.height(16.dp))
-        FeatureCard("Connect your AI service", "Add your secure server URL. Use a server-side proxy that returns an OpenAI-compatible chat completion. Never place a private provider API key inside the Android app.")
-        OutlinedTextField(endpoint, { endpoint = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("AI proxy URL (HTTPS)") }, placeholder = { Text("https://your-server.example/v1/chat/completions") }, singleLine = true)
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { prefs.edit().putString("ai_endpoint", endpoint.trim()).apply(); answer = "AI endpoint saved on this device." }) {
-            Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save endpoint")
-        }
-        Spacer(Modifier.height(18.dp)); SectionTitle("Ask a question")
-        OutlinedTextField(question, { question = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Type a question or paste a problem") }, minLines = 4)
-        Spacer(Modifier.height(10.dp))
-        Button(onClick = {
-            prefs.edit().putString("ai_endpoint", endpoint.trim()).apply()
-            loading = true; answer = "Working on your explanation…"
-            callTutor(endpoint.trim(), question.trim()) { result -> answer = result; loading = false }
-        }, enabled = question.isNotBlank() && endpoint.startsWith("https://") && !loading) {
-            Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text(if (loading) "Thinking…" else "Explain step by step")
-        }
-        if (answer.isNotBlank()) {
-            Spacer(Modifier.height(16.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(18.dp)) { Text(answer, Modifier.padding(16.dp), color = Color.White) }
-        }
-        Text("The tutor becomes live after a compatible HTTPS AI proxy is configured. Without that endpoint, the app does not pretend to generate AI answers.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
+private fun saveLocalProfile(prefs: android.content.SharedPreferences, name: String, age: Int, grade: String, username: String) {
+    prefs.edit().putBoolean("signed_in", true).putBoolean("profile_ready", true)
+        .putString("display_name", name).putInt("age", age).putString("class_level", grade)
+        .putString("username", username).apply()
 }
 
-private fun callTutor(endpoint: String, question: String, onResult: (String) -> Unit) {
-    if (endpoint.isBlank() || question.isBlank()) { onResult("Add a valid HTTPS AI proxy URL and enter your question."); return }
+private fun <T> performAsync(work: () -> T, onResult: (Result<T>) -> Unit) {
     Thread {
-        var result: String
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"; connectTimeout = 15000; readTimeout = 30000; doOutput = true
-                setRequestProperty("Content-Type", "application/json"); setRequestProperty("Accept", "application/json")
-            }
-            val payload = JSONObject().put("model", "studyverse-tutor").put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", "You are StudyVerse, a patient teacher. Explain at the student's class level, show steps, and check the final answer."))
-                .put(JSONObject().put("role", "user").put("content", question)))
-            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            result = if (code !in 200..299) "AI service returned HTTP $code. Check the server URL and server logs.\n$raw"
-            else JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
-                ?.takeIf { it.isNotBlank() } ?: "The AI service responded, but its payload did not match the OpenAI-compatible chat format."
-        } catch (e: Exception) {
-            result = "Could not reach the AI service: ${e.message ?: "network error"}. Check your connection and HTTPS endpoint."
-        } finally { connection?.disconnect() }
+        val result = runCatching(work)
         Handler(Looper.getMainLooper()).post { onResult(result) }
     }.start()
 }
 
 @Composable
-private fun LabScreen() {
-    var selected by remember { mutableStateOf("Circuits") }
-    PageColumn {
-        PageHeader("Science Lab", "Interactive experiments with live values")
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Circuits", "Solar System", "Pendulum").forEach { FilterChip(selected = selected == it, onClick = { selected = it }, label = { Text(it) }) }
-        }
-        Spacer(Modifier.height(12.dp))
-        when (selected) {
-            "Circuits" -> CircuitExperiment()
-            "Solar System" -> SolarSystemExperiment()
-            else -> PendulumExperiment()
-        }
-        Spacer(Modifier.height(10.dp))
-        Text("These are interactive educational simulations, not physical lab equipment. This release uses 2D/3D-style rendering; a full real-time 3D engine scene remains a separate integration milestone.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun CircuitExperiment() {
-    var voltage by remember { mutableFloatStateOf(6f) }
-    var resistance by remember { mutableFloatStateOf(12f) }
-    val current = voltage / resistance
-    Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Ohm's Law · V = I × R", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Metric("Voltage", "%.1f V".format(voltage)); Metric("Resistance", "%.0f Ω".format(resistance)); Metric("Current", "%.3f A".format(current))
-            }
-            Spacer(Modifier.height(12.dp)); Text("Adjust voltage", color = Color.White)
-            Slider(voltage, { voltage = it }, valueRange = 1f..12f)
-            Text("Adjust resistance", color = Color.White)
-            Slider(resistance, { resistance = it }, valueRange = 1f..100f)
-            Canvas(Modifier.fillMaxWidth().height(130.dp).padding(8.dp)) {
-                val y = size.height / 2
-                drawLine(Aqua, Offset(24f, y), Offset(size.width - 24f, y), strokeWidth = 7f)
-                drawCircle(Violet, radius = 22f, center = Offset(size.width / 2, y))
-                drawCircle(Color.White, radius = 7f, center = Offset(24f, y))
-                drawCircle(Color.White, radius = 7f, center = Offset(size.width - 24f, y))
-            }
-            Text("Current = %.3f amperes. Increasing resistance lowers current when voltage stays constant.".format(current), color = Muted)
-        }
-    }
-}
-
-@Composable
-private fun Metric(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = Aqua, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Composable
-private fun SolarSystemExperiment() {
-    Column {
-        Text("Solar System Explorer · 3D", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Drag across the scene to rotate the solar system. Planets orbit around the sun in a real OpenGL ES 3D view.", color = Muted)
-        Spacer(Modifier.height(10.dp))
-        AndroidView(
-            factory = { context -> StudyVerseSolarSystemView(context) },
-            modifier = Modifier.fillMaxWidth().height(320.dp)
+private fun Starfield(modifier: Modifier = Modifier) {
+    val twinkle by rememberInfiniteTransition(label = "starfield").animateFloat(
+        initialValue = 0.2f, targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "twinkle"
+    )
+    Canvas(modifier) {
+        val points = listOf(
+            Offset(size.width*.10f,size.height*.10f),Offset(size.width*.80f,size.height*.12f),
+            Offset(size.width*.90f,size.height*.35f),Offset(size.width*.15f,size.height*.58f),
+            Offset(size.width*.73f,size.height*.72f),Offset(size.width*.35f,size.height*.84f),
+            Offset(size.width*.55f,size.height*.28f),Offset(size.width*.05f,size.height*.42f)
         )
-        Spacer(Modifier.height(10.dp))
-        Text("Planet sizes and orbital distances are illustrative, not to scale. Touch and drag to inspect the model from different angles.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun PendulumExperiment() {
-    var length by remember { mutableFloatStateOf(0.8f) }
-    var angle by remember { mutableFloatStateOf(25f) }
-    val period = 2.0 * PI * sqrt(length.toDouble() / 9.81)
-    Column {
-        Text("Simple Pendulum", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Explore how length and starting angle affect a pendulum.", color = Muted)
-        Spacer(Modifier.height(10.dp))
-        Canvas(Modifier.fillMaxWidth().height(220.dp).background(SurfaceDark, RoundedCornerShape(20.dp))) {
-            val pivot = Offset(size.width / 2, 26f)
-            val radians = angle * PI.toFloat() / 180f
-            val rod = 120f * length
-            val bob = Offset(pivot.x + kotlin.math.sin(radians) * rod, pivot.y + kotlin.math.cos(radians) * rod)
-            drawCircle(Aqua, 8f, pivot); drawLine(Color.White, pivot, bob, strokeWidth = 4f)
-            drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF5442A0)), bob - Offset(5f, 5f), 26f), 18f, bob)
+        points.forEachIndexed { i, p ->
+            drawCircle(if (i % 2 == 0) Mint.copy(alpha=twinkle) else Purple.copy(alpha=twinkle), radius=if(i%3==0) 2.5.dp.toPx() else 1.4.dp.toPx(), center=p)
         }
-        Spacer(Modifier.height(8.dp)); Text("Length: %.1f m".format(length), color = Color.White)
-        Slider(length, { length = it }, valueRange = 0.3f..1.8f)
-        Text("Starting angle: %.0f°".format(angle), color = Color.White)
-        Slider(angle, { angle = it }, valueRange = 5f..60f)
-        FeatureCard("Calculated time period", "%.2f seconds (T = 2π√(L/g))".format(period), "LIVE RESULT")
     }
 }
 
 @Composable
-private fun ProfileDialog(initialName: String, initialClass: String, required: Boolean, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf(initialName) }
-    var className by remember { mutableStateOf(initialClass) }
-    AlertDialog(
-        onDismissRequest = { if (!required) onDismiss() },
-        title = { Text(if (required) "Welcome to StudyVerse" else "Your student profile") },
-        text = {
-            Column {
-                Text("Set up your local learner profile.", color = Muted); Spacer(Modifier.height(8.dp))
-                OutlinedTextField(name, { name = it }, label = { Text("Your display name") }, singleLine = true)
-                Spacer(Modifier.height(8.dp)); Text("Your class", color = Color.White, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Class 9", "Class 10", "Class 11", "Class 12").forEach { FilterChip(selected = className == it, onClick = { className = it }, label = { Text(it) }) }
+private fun LoginScreen(
+    configured: Boolean, otpSent: Boolean, busy: Boolean, message: String, error: Boolean,
+    onSendOtp: (String, Boolean) -> Unit, onVerify: (String) -> Unit, onDemo: () -> Unit
+) {
+    var usePhone by remember { mutableStateOf(false) }
+    var identifier by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    val pulse by rememberInfiniteTransition(label = "loginPulse").animateFloat(
+        initialValue = 0.92f, targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "pulse"
+    )
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF080A18), Color(0xFF17133C), Color(0xFF061B31))))) {
+        Starfield(Modifier.fillMaxSize())
+        Box(Modifier.align(Alignment.TopEnd).offset(x=65.dp,y=(-55).dp).size(250.dp).scaleSafe(pulse).background(Brush.radialGradient(listOf(Purple.copy(alpha=.22f), Color.Transparent)), CircleShape))
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(70.dp))
+            Box(Modifier.size(88.dp).shadow(30.dp, RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Purple, Cyan, Mint)), RoundedCornerShape(28.dp)), contentAlignment=Alignment.Center) {
+                Icon(Icons.Default.AutoStories, null, tint=Void, modifier=Modifier.size(48.dp))
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("StudyVerse", color=TextMain, fontSize=34.sp, fontWeight=FontWeight.Black, letterSpacing=(-1).sp)
+            Text("LEARN • EXPERIMENT • CONNECT", color=Mint, fontSize=11.sp, fontWeight=FontWeight.Bold, letterSpacing=2.sp)
+            Spacer(Modifier.height(36.dp))
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Text(if (otpSent) "Verify it's you" else "Your next chapter starts here", color=TextMain, style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.ExtraBold)
+                Spacer(Modifier.height(8.dp))
+                Text(if (otpSent) "Enter the one-time code we sent you." else "Sign in with your mobile number or Gmail address.", color=TextMuted)
+                if (!otpSent) {
+                    Spacer(Modifier.height(22.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Void.copy(alpha=.7f)).padding(4.dp)) {
+                        ModePill("Email", !usePhone, Modifier.weight(1f)) { usePhone=false }
+                        ModePill("Phone", usePhone, Modifier.weight(1f)) { usePhone=true }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value=identifier, onValueChange={ identifier=it },
+                        modifier=Modifier.fillMaxWidth(), singleLine=true,
+                        label={ Text(if(usePhone) "Mobile number with country code" else "Email address") },
+                        placeholder={ Text(if(usePhone) "+91 98XXXXXXXX" else "you@gmail.com") },
+                        keyboardOptions=KeyboardOptions(keyboardType=if(usePhone) KeyboardType.Phone else KeyboardType.Email),
+                        leadingIcon={ Icon(if(usePhone) Icons.Default.PhoneAndroid else Icons.Default.MailOutline, null) },
+                        shape=RoundedCornerShape(16.dp)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick={ onSendOtp(identifier.trim(),usePhone) },
+                        modifier=Modifier.fillMaxWidth().height(54.dp),
+                        enabled=!busy && configured && identifier.isNotBlank(),
+                        shape=RoundedCornerShape(17.dp),
+                        colors=ButtonDefaults.buttonColors(containerColor=Mint, contentColor=Void)
+                    ) { Text(if(busy) "Sending code…" else "Continue securely", fontWeight=FontWeight.ExtraBold) }
+                } else {
+                    Spacer(Modifier.height(18.dp))
+                    OutlinedTextField(code,{code=it.filter(Char::isDigit).take(8)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("One-time verification code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),shape=RoundedCornerShape(16.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Button(onClick={onVerify(code)},modifier=Modifier.fillMaxWidth().height(54.dp),enabled=!busy && code.length>=4,shape=RoundedCornerShape(17.dp),colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)) {
+                        Text(if(busy) "Verifying…" else "Verify & sign in",fontWeight=FontWeight.ExtraBold)
+                    }
+                    TextButton(onClick={code="";}) { Text("Edit code") }
+                }
+                if(message.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(message,color=if(error) Pink else Mint,style=MaterialTheme.typography.bodySmall)
+                }
+                if(!configured) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Cloud sign-in needs the StudyVerse Supabase URL + public anon key. Use Demo Mode to preview the app until those are configured.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("Phone OTP needs an SMS provider; email OTP needs an email provider enabled in Supabase.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
                 }
             }
-        },
-        confirmButton = { Button(onClick = { onSave(name.trim(), className) }, enabled = name.isNotBlank()) { Text("Save profile") } },
-        dismissButton = { if (!required) TextButton(onClick = onDismiss) { Text("Close") } }
+            Spacer(Modifier.height(18.dp))
+            OutlinedButton(onClick=onDemo,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.2f))) {
+                Icon(Icons.Default.Explore,null,tint=Cyan); Spacer(Modifier.width(8.dp)); Text("Explore in Demo Mode",color=TextMain,fontWeight=FontWeight.Bold)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Your study space. Your pace. Your people.",color=TextMuted,style=MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+private fun Modifier.scaleSafe(scale: Float): Modifier = this.then(Modifier.graphicsLayerCompat(scale))
+
+private fun Modifier.graphicsLayerCompat(scale: Float): Modifier = this.graphicsLayer(scaleX=scale, scaleY=scale)
+
+@Composable
+private fun ModePill(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(if(selected) Panel2 else Color.Transparent).clickable(onClick=onClick).padding(vertical=12.dp),contentAlignment=Alignment.Center) {
+        Text(label,color=if(selected) Mint else TextMuted,fontWeight=FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun GlassPanel(modifier: Modifier=Modifier, content: @Composable ColumnScope.()->Unit) {
+    Card(modifier,shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color(0xD9161D33)),border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.10f))) {
+        Column(Modifier.padding(20.dp),content=content)
+    }
+}
+
+@Composable
+private fun ProfileSetupScreen(
+    initialName:String, initialAge:Int, initialGrade:String, initialUsername:String,
+    onSave:(String,Int,String,String)->Unit, busy:Boolean, message:String, error:Boolean
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var ageText by remember { mutableStateOf(initialAge.toString()) }
+    var grade by remember { mutableStateOf(initialGrade) }
+    var username by remember { mutableStateOf(initialUsername) }
+    val cleanUser = username.lowercase().replace(" ","")
+    val valid = name.isNotBlank() && (ageText.toIntOrNull()?.let { it in 10..25 } == true) && cleanUser.matches(Regex("[a-z0-9_]{3,20}"))
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Void,Color(0xFF17143B),Color(0xFF062B3A))))) {
+        Starfield(Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp)) {
+            Spacer(Modifier.height(40.dp))
+            Text("Let's build your
+student profile.",color=TextMain,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Black)
+            Spacer(Modifier.height(8.dp))
+            Text("This is how classmates will find you.",color=TextMuted)
+            Spacer(Modifier.height(24.dp))
+            GlassPanel(Modifier.fillMaxWidth()) {
+                OutlinedTextField(name,{name=it},modifier=Modifier.fillMaxWidth(),label={Text("Your name")},singleLine=true)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(ageText,{ageText=it.filter(Char::isDigit).take(2)},modifier=Modifier.fillMaxWidth(),label={Text("Age")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+                Spacer(Modifier.height(14.dp))
+                Text("Choose your class",color=TextMain,fontWeight=FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    listOf("Class 9","Class 10").forEach { FilterChip(selected=grade==it,onClick={grade=it},label={Text(it)}) }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    listOf("Class 11","Class 12").forEach { FilterChip(selected=grade==it,onClick={grade=it},label={Text(it)}) }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(username,{username=it.lowercase().filter { c -> c.isLetterOrDigit() || c=='_' }.take(20)},modifier=Modifier.fillMaxWidth(),label={Text("Unique username")},placeholder={Text("e.g. luv_science")},singleLine=true,leadingIcon={Text("@",color=Mint,fontWeight=FontWeight.Black)})
+                Text("3–20 characters • letters, numbers and underscore",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+                if(message.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(message,color=if(error) Pink else Mint,style=MaterialTheme.typography.bodySmall) }
+                Spacer(Modifier.height(18.dp))
+                Button(onClick={onSave(name.trim(),ageText.toInt(),grade,cleanUser)},modifier=Modifier.fillMaxWidth().height(54.dp),enabled=valid && !busy,shape=RoundedCornerShape(17.dp),colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)) {
+                    Text(if(busy) "Saving profile…" else "Create my StudyVerse profile",fontWeight=FontWeight.ExtraBold)
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("A username is public inside the student directory. Don't use passwords or sensitive information as your username.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun MainStudyApp(
+    database:StudyVerseDatabase, prefs:android.content.SharedPreferences,
+    displayName:String, username:String, grade:String, isDemo:Boolean, userId:String, token:String, onSignOut:()->Unit
+) {
+    var tab by remember { mutableStateOf(StudyTab.HOME) }
+    var showProfile by remember { mutableStateOf(false) }
+    Scaffold(
+        containerColor=Void,
+        bottomBar={
+            NavigationBar(containerColor=Color(0xFF0F1729),tonalElevation=0.dp) {
+                StudyTab.entries.forEach { item ->
+                    NavigationBarItem(
+                        selected=tab==item,onClick={tab=item},
+                        icon={
+                            Icon(when(item){
+                                StudyTab.HOME->Icons.Default.Home
+                                StudyTab.LEARN->Icons.Default.MenuBook
+                                StudyTab.LAB->Icons.Default.Science
+                                StudyTab.CHAT->Icons.Default.Groups
+                                StudyTab.NOTES->Icons.Default.EditNote
+                            },contentDescription=item.label)
+                        },
+                        label={Text(item.label,maxLines=1)},
+                        colors=NavigationBarItemDefaults.colors(selectedIconColor=Mint,selectedTextColor=Mint,indicatorColor=Purple.copy(alpha=.18f),unselectedIconColor=TextMuted,unselectedTextColor=TextMuted)
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).background(Void)) {
+            AnimatedContent(targetState=tab,label="tabContent") { active ->
+                when(active) {
+                    StudyTab.HOME -> HomeScreen(displayName,username,grade,isDemo,{tab=it},{showProfile=true})
+                    StudyTab.LEARN -> LibraryScreen(grade)
+                    StudyTab.LAB -> ScienceLabScreen()
+                    StudyTab.CHAT -> FriendsScreen(database,displayName,userId,token,isDemo)
+                    StudyTab.NOTES -> NotesScreen(database,displayName)
+                }
+            }
+            if(showProfile) ProfileSheet(displayName,username,grade,isDemo,onSignOut){showProfile=false}
+        }
+    }
+}
+
+@Composable
+private fun PageFrame(content:@Composable ColumnScope.()->Unit) {
+    Column(Modifier.fillMaxSize().background(Void).verticalScroll(rememberScrollState()).padding(start=18.dp,end=18.dp,top=18.dp,bottom=22.dp),content=content)
+}
+
+@Composable
+private fun PageHeading(title:String,subtitle:String, action:(@Composable ()->Unit)?=null) {
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title,color=TextMain,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Black)
+            Spacer(Modifier.height(3.dp))
+            Text(subtitle,color=TextMuted,style=MaterialTheme.typography.bodyMedium)
+        }
+        action?.invoke()
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    name:String, username:String, grade:String, isDemo:Boolean,
+    onNavigate:(StudyTab)->Unit, onProfile:()->Unit
+) {
+    val glow by rememberInfiniteTransition(label="homeGlow").animateFloat(.15f,.42f,infiniteRepeatable(tween(2800),RepeatMode.Reverse),label="glow")
+    PageFrame {
+        PageHeading("StudyVerse","Your universe of discovery") {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(Panel2).clickable(onClick=onProfile),contentAlignment=Alignment.Center) {
+                Text(name.take(1).uppercase(),color=Mint,fontWeight=FontWeight.Black,fontSize=20.sp)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Box(Modifier.fillMaxWidth().shadow(18.dp,RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF34246D),Color(0xFF123B55),Color(0xFF12243B)))).padding(20.dp)) {
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(Cyan.copy(alpha=glow),radius=size.width*.44f,center=Offset(size.width*.92f,size.height*.05f))
+                drawCircle(Purple.copy(alpha=glow*.7f),radius=size.width*.30f,center=Offset(size.width*.05f,size.height*.98f))
+            }
+            Column {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Surface(color=Mint.copy(alpha=.17f),shape=RoundedCornerShape(50.dp)) { Text(if(isDemo) "DEMO PROFILE" else "YOUR LEARNING SPACE",Modifier.padding(horizontal=10.dp,vertical=6.dp),color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp) }
+                    Spacer(Modifier.weight(1f)); Icon(Icons.Default.AutoAwesome,null,tint=Color(0xFFFFD88A),modifier=Modifier.size(26.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Hey, ${name.ifBlank{"Explorer"}} 👋",color=TextMain,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black)
+                Text("$grade  •  @${username.ifBlank{"student"}}",color=Color.White.copy(alpha=.72f))
+                Spacer(Modifier.height(12.dp))
+                Text("Curiosity looks good on you.",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Medium)
+                Spacer(Modifier.height(18.dp))
+                Button(onClick={onNavigate(StudyTab.LAB)},shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)) {
+                    Icon(Icons.Default.Science,null); Spacer(Modifier.width(8.dp)); Text("Enter Science Lab",fontWeight=FontWeight.ExtraBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Your study universe",color=TextMain,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold)
+            Spacer(Modifier.weight(1f)); Text("EXPLORE",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            QuickTile("NCERT Library","Chapters & topics",Icons.Default.MenuBook,Color(0xFF67C7FF),Modifier.weight(1f)){onNavigate(StudyTab.LEARN)}
+            QuickTile("3D Science Lab","Hands-on experiments",Icons.Default.Science,Color(0xFF65F0D0),Modifier.weight(1f)){onNavigate(StudyTab.LAB)}
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            QuickTile("Friends Chat","Find by username",Icons.Default.Forum,Color(0xFFFF89B8),Modifier.weight(1f)){onNavigate(StudyTab.CHAT)}
+            QuickTile("My Notes","Save your learning",Icons.Default.EditNote,Color(0xFFFFCF74),Modifier.weight(1f)){onNavigate(StudyTab.NOTES)}
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Made for curious minds",color=TextMain,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Default.Lightbulb,null,tint=Color(0xFFFFCF74),modifier=Modifier.size(28.dp))
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Learn by doing",color=TextMain,fontWeight=FontWeight.Bold)
+                    Text("Assemble virtual apparatus, change values and discover what happens.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if(isDemo) Text("Demo mode: your profile, notes and sample chats stay on this phone. Cloud sign-in is needed for friend search and cross-device messaging.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun QuickTile(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector,tint:Color,modifier:Modifier=Modifier,onClick:()->Unit) {
+    Card(modifier.padding(bottom=10.dp).clickable(onClick=onClick).animateContentSize(),shape=RoundedCornerShape(21.dp),colors=CardDefaults.cardColors(containerColor=Panel),border=androidx.compose.foundation.BorderStroke(1.dp,tint.copy(alpha=.20f))) {
+        Column(Modifier.padding(15.dp)) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(tint.copy(alpha=.14f)),contentAlignment=Alignment.Center) { Icon(icon,null,tint=tint,modifier=Modifier.size(24.dp)) }
+            Spacer(Modifier.height(16.dp))
+            Text(title,color=TextMain,fontWeight=FontWeight.ExtraBold)
+            Text(subtitle,color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen(profileGrade:String) {
+    var selectedGrade by remember { mutableIntStateOf(profileGrade.filter(Char::isDigit).toIntOrNull() ?: 10) }
+    var selectedSubject by remember { mutableStateOf(ExperimentCatalog.subjectsFor(selectedGrade).first()) }
+    val subjects=ExperimentCatalog.subjectsFor(selectedGrade)
+    val experiments=ExperimentCatalog.forGrade(selectedGrade).filter{it.subject==selectedSubject}
+    val chapters=experiments.map{it.chapter}.distinct()
+    PageFrame {
+        PageHeading("NCERT Library","Explore chapters with practical connections")
+        Spacer(Modifier.height(16.dp))
+        Text("SELECT CLASS",color=TextMuted,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            (9..12).forEach { g -> FilterChip(selected=selectedGrade==g,onClick={selectedGrade=g;selectedSubject=ExperimentCatalog.subjectsFor(g).first()},label={Text("Class $g")}) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("SUBJECT",color=TextMuted,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            subjects.forEach { s -> FilterChip(selected=selectedSubject==s,onClick={selectedSubject=s},label={Text(s)}) }
+        }
+        Spacer(Modifier.height(18.dp))
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Text("Class $selectedGrade · $selectedSubject",color=TextMain,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold)
+            Text("${chapters.size} practical-linked chapters · ${experiments.size} experiment cards",color=Mint,style=MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(16.dp))
+        chapters.forEachIndexed { index, chapter ->
+            val count=experiments.count{it.chapter==chapter}
+            Card(Modifier.fillMaxWidth().padding(bottom=9.dp),shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                Row(Modifier.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Purple.copy(alpha=.16f)),contentAlignment=Alignment.Center) {
+                        Text("%02d".format(index+1),color=Mint,fontWeight=FontWeight.Black)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(chapter,color=TextMain,fontWeight=FontWeight.Bold)
+                        Text("$count practical / activity cards",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+                    }
+                    Icon(Icons.Default.ChevronRight,null,tint=TextMuted)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("The practical index is mapped to NCERT topics and laboratory-manual themes. Check the latest school/board edition for its exact prescribed practical list.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ScienceLabScreen() {
+    var selectedGrade by remember { mutableIntStateOf(10) }
+    var selectedSubject by remember { mutableStateOf("Science") }
+    var selectedExperiment by remember { mutableStateOf<StudyExperiment?>(null) }
+    val subjects=ExperimentCatalog.subjectsFor(selectedGrade)
+    val filtered=ExperimentCatalog.forGrade(selectedGrade).filter{it.subject==selectedSubject}
+    Crossfade(targetState=selectedExperiment,label="labDetail") { experiment ->
+        if(experiment==null) {
+            PageFrame {
+                PageHeading("Science Lab","Build it. Test it. Understand it.")
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C2864),Color(0xFF12506A)))).padding(18.dp)) {
+                    Column {
+                        Text("VIRTUAL LAB  •  3D WORKBENCH",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=1.2.sp)
+                        Spacer(Modifier.height(7.dp))
+                        Text("Your experiment,
+your decisions.",color=TextMain,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black)
+                        Text("Choose apparatus, assemble the setup and run a live simulation.",color=Color.White.copy(alpha=.75f),style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("CHOOSE YOUR CLASS",color=TextMuted,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    (9..12).forEach { g -> FilterChip(selected=selectedGrade==g,onClick={selectedGrade=g;selectedSubject=ExperimentCatalog.subjectsFor(g).first()},label={Text("Class $g")}) }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    subjects.forEach { s -> FilterChip(selected=selectedSubject==s,onClick={selectedSubject=s},label={Text(s)}) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("$selectedSubject experiments",color=TextMain,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold)
+                    Spacer(Modifier.weight(1f)); Text("${filtered.size} LABS",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black)
+                }
+                Spacer(Modifier.height(10.dp))
+                filtered.forEach { item ->
+                    Card(Modifier.fillMaxWidth().padding(bottom=10.dp).clickable{selectedExperiment=item},shape=RoundedCornerShape(19.dp),colors=CardDefaults.cardColors(containerColor=Panel),border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.06f))) {
+                        Row(Modifier.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(simColor(item.simulation).copy(alpha=.16f)),contentAlignment=Alignment.Center) {
+                                Icon(simIcon(item.simulation),null,tint=simColor(item.simulation),modifier=Modifier.size(25.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title,color=TextMain,fontWeight=FontWeight.Bold)
+                                Text(item.chapter,color=TextMuted,style=MaterialTheme.typography.bodySmall,maxLines=2)
+                                Spacer(Modifier.height(4.dp))
+                                Text("3D SETUP  •  INTERACTIVE",color=Mint,fontSize=9.sp,fontWeight=FontWeight.Black,letterSpacing=.7.sp)
+                            }
+                            Icon(Icons.Default.ChevronRight,null,tint=TextMuted)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("45 starter experiment cards are included in this build. They cover key NCERT chapter activities and senior-secondary practical themes; the complete textbook-by-textbook activity inventory still needs a final edition-wise audit.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            ExperimentDetail(experiment){selectedExperiment=null}
+        }
+    }
+}
+
+private fun simColor(kind:String)=when(kind){
+    "chemistry","titration"->Color(0xFFFFB86B)
+    "biology","molecule"->Mint
+    "circuit","magnetism"->Cyan
+    "optics","wave"->Color(0xFFFFD66B)
+    else->Purple
+}
+private fun simIcon(kind:String)=when(kind){
+    "chemistry","titration"->Icons.Default.Science
+    "biology"->Icons.Default.Biotech
+    "molecule"->Icons.Default.Hub
+    "circuit"->Icons.Default.Bolt
+    "optics"->Icons.Default.LightMode
+    "wave"->Icons.Default.GraphicEq
+    "pendulum","mechanics","motion"->Icons.Default.Speed
+    "measurement"->Icons.Default.Straighten
+    "magnetism"->Icons.Default.Explore
+    else->Icons.Default.Science
+}
+
+@Composable
+private fun ExperimentDetail(experiment:StudyExperiment,onBack:()->Unit) {
+    var assembled by remember(experiment.id){mutableStateOf(setOf<String>())}
+    var completed by remember(experiment.id){mutableStateOf(setOf<Int>())}
+    var running by remember(experiment.id){mutableStateOf(false)}
+    var control by remember(experiment.id){mutableFloatStateOf(.45f)}
+    var showObservation by remember(experiment.id){mutableStateOf(false)}
+    Column(Modifier.fillMaxSize().background(Void)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=TextMain)}
+            Column(Modifier.weight(1f)) {
+                Text("CLASS ${experiment.grade}  •  ${experiment.subject.uppercase()}",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp)
+                Text(experiment.chapter,color=TextMuted,style=MaterialTheme.typography.labelSmall,maxLines=1)
+            }
+            Surface(color=Purple.copy(alpha=.18f),shape=RoundedCornerShape(50.dp)){Text("3D LAB",Modifier.padding(horizontal=10.dp,vertical=7.dp),color=Purple,fontSize=10.sp,fontWeight=FontWeight.Black)}
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=16.dp)) {
+            Text(experiment.title,color=TextMain,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black)
+            Spacer(Modifier.height(6.dp))
+            Text(experiment.objective,color=TextMuted)
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().height(245.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF080D1A))) {
+                AndroidView(factory={ StudyVerseLab3DView(it, experiment.simulation) },modifier=Modifier.fillMaxSize())
+                Surface(Modifier.align(Alignment.TopStart).padding(10.dp),color=Color.Black.copy(alpha=.48f),shape=RoundedCornerShape(50.dp)) {
+                    Row(Modifier.padding(horizontal=9.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).background(Mint,CircleShape)); Spacer(Modifier.width(6.dp)); Text("LIVE 3D SCENE  •  DRAG TO ROTATE",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("1  ·  ASSEMBLE YOUR APPARATUS",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Black,letterSpacing=.8.sp)
+            Text("Tap each item to add it to your workbench.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(9.dp))
+            experiment.equipment.forEachIndexed { index, item ->
+                Row(Modifier.fillMaxWidth().padding(bottom=7.dp).clip(RoundedCornerShape(13.dp)).background(if(item in assembled) Color(0xFF15352F) else Panel).clickable{assembled=if(item in assembled) assembled-item else assembled+item}.padding(11.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Icon(if(item in assembled) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,null,tint=if(item in assembled) Mint else Cyan)
+                    Spacer(Modifier.width(10.dp)); Text(item,color=TextMain,modifier=Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                    Text(if(item in assembled) "ADDED" else "ADD",color=if(item in assembled) Mint else TextMuted,fontSize=9.sp,fontWeight=FontWeight.Black)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("2  ·  RUN THE SIMULATION",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Black,letterSpacing=.8.sp)
+            GlassPanel(Modifier.fillMaxWidth()) {
+                AnimatedSimulation(experiment.simulation,control,running)
+                Spacer(Modifier.height(10.dp))
+                Text("Adjust the experiment control",color=TextMain,fontWeight=FontWeight.Bold)
+                Slider(control,{control=it},valueRange=0f..1f)
+                Text(simResult(experiment.simulation,control),color=Cyan,fontWeight=FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Button(onClick={running=!running},modifier=Modifier.fillMaxWidth(),enabled=assembled.isNotEmpty(),colors=ButtonDefaults.buttonColors(containerColor=if(running) Pink else Mint,contentColor=Void),shape=RoundedCornerShape(14.dp)) {
+                    Icon(if(running) Icons.Default.Pause else Icons.Default.PlayArrow,null); Spacer(Modifier.width(7.dp)); Text(if(running) "Pause simulation" else "Run experiment",fontWeight=FontWeight.ExtraBold)
+                }
+                if(assembled.size<experiment.equipment.size) Text("Apparatus added: ${assembled.size}/${experiment.equipment.size}",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("3  ·  PERFORM THE PROCEDURE",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Black,letterSpacing=.8.sp)
+            Spacer(Modifier.height(8.dp))
+            experiment.steps.forEachIndexed { index, step ->
+                Row(Modifier.fillMaxWidth().padding(bottom=8.dp).clip(RoundedCornerShape(14.dp)).background(Panel).clickable{completed=if(index in completed) completed-index else completed+index}.padding(12.dp),verticalAlignment=Alignment.Top) {
+                    Checkbox(checked=index in completed,onCheckedChange={checked->completed=if(checked) completed+index else completed-index},colors=CheckboxDefaults.colors(checkedColor=Mint))
+                    Text(step,color=if(index in completed) TextMuted else TextMain,modifier=Modifier.padding(top=10.dp),style=MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Text("WHAT YOU SHOULD OBSERVE",color=Color(0xFFFFD88A),fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=.8.sp)
+                Spacer(Modifier.height(7.dp))
+                Text(experiment.observation,color=TextMain)
+                Spacer(Modifier.height(12.dp))
+                Text("SAFETY NOTE",color=Pink,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=.8.sp)
+                Spacer(Modifier.height(5.dp))
+                Text(experiment.safety,color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick={showObservation=true},modifier=Modifier.fillMaxWidth(),enabled=completed.size==experiment.steps.size,colors=ButtonDefaults.buttonColors(containerColor=Purple,contentColor=Color.White),shape=RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.AssignmentTurnedIn,null); Spacer(Modifier.width(7.dp)); Text("Finish & record observation")
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        }
+    }
+    if(showObservation) AlertDialog(onDismissRequest={showObservation=false},title={Text("Experiment completed")},text={Text("Great work!\n\n${experiment.title}\n\nObservation: ${experiment.observation}")},confirmButton={TextButton(onClick={showObservation=false}){Text("Done")}})
+}
+
+@Composable
+private fun AnimatedSimulation(kind:String,control:Float,running:Boolean) {
+    val phase by rememberInfiniteTransition(label="simulation").animateFloat(0f,1f,infiniteRepeatable(tween(1600),RepeatMode.Reverse),label="phase")
+    val factor=if(running) phase else .35f
+    Canvas(Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF080E1B))) {
+        val mid=size.height*.55f
+        when(kind) {
+            "pendulum" -> {
+                val pivot=Offset(size.width*.5f,25f); val a=(control*.85f-.42f)*.8f + if(running) sin(phase*PI.toFloat())*.5f else 0f
+                val end=Offset(pivot.x+sin(a)*size.height*.72f,pivot.y+cos(a)*size.height*.72f)
+                drawLine(Cyan,pivot,end,strokeWidth=5.dp.toPx()); drawCircle(Purple,13.dp.toPx(),end); drawCircle(Mint,5.dp.toPx(),pivot)
+            }
+            "circuit","magnetism" -> {
+                drawLine(Cyan,Offset(25f,mid),Offset(size.width*.78f,mid),strokeWidth=4.dp.toPx())
+                drawLine(Cyan,Offset(25f,mid),Offset(25f,mid-32f),strokeWidth=4.dp.toPx())
+                drawLine(Cyan,Offset(25f,mid-32f),Offset(size.width*.80f,mid-32f),strokeWidth=4.dp.toPx())
+                drawLine(Cyan,Offset(size.width*.80f,mid-32f),Offset(size.width*.80f,mid),strokeWidth=4.dp.toPx())
+                drawLine(Mint,Offset(17f,mid-12f),Offset(33f,mid-12f),strokeWidth=4.dp.toPx())
+                drawCircle(Color(0xFFFFD66B).copy(alpha=.55f+.4f*factor),18.dp.toPx(),Offset(size.width*.5f,mid-32f),style=Stroke(4.dp.toPx()))
+                repeat(5){i->val x=35f+((phase+i*.18f)%1f)*(size.width*.70f);drawCircle(Mint,3.dp.toPx(),Offset(x,mid-32f))}
+            }
+            "optics" -> {
+                val lensX=size.width*.56f
+                drawLine(Color.White,Offset(20f,mid),Offset(size.width-20f,mid),alpha=.20f,strokeWidth=1.dp.toPx())
+                drawLine(Color(0xFFFFD66B),Offset(20f,mid-42f),Offset(lensX,mid-42f),strokeWidth=3.dp.toPx())
+                drawLine(Color(0xFFFFD66B),Offset(lensX,mid-42f),Offset(size.width-28f,mid+48f),strokeWidth=3.dp.toPx())
+                drawLine(Cyan,Offset(lensX,20f),Offset(lensX,size.height-20f),strokeWidth=4.dp.toPx())
+                drawCircle(Cyan,28.dp.toPx(),Offset(lensX,mid),style=Stroke(3.dp.toPx()))
+            }
+            "wave" -> {
+                val path=Path()
+                for(x in 0..160){val px=size.width*x/160f;val py=mid+sin(x/160f*PI.toFloat()*4+phase*PI.toFloat())*size.height*.28f*control.coerceAtLeast(.15f);if(x==0)path.moveTo(px,py)else path.lineTo(px,py)}
+                drawPath(path,Mint,style=Stroke(3.dp.toPx()))
+                drawLine(Color.White.copy(alpha=.20f),Offset(0f,mid),Offset(size.width,mid),strokeWidth=1.dp.toPx())
+            }
+            "biology","molecule" -> {
+                val count=if(kind=="biology") 4 else 5
+                repeat(count){i->
+                    val cx=size.width*(.18f+i*.16f);val cy=mid+sin(phase*PI.toFloat()+i)*18f
+                    drawCircle(Mint.copy(alpha=.20f),24.dp.toPx(),Offset(cx,cy))
+                    drawCircle(if(i%2==0) Purple else Cyan,15.dp.toPx(),Offset(cx,cy),style=Stroke(2.dp.toPx()))
+                    drawCircle(Color(0xFFFFD88A),5.dp.toPx(),Offset(cx+4f,cy-3f))
+                }
+            }
+            "chemistry","titration" -> {
+                val bx=size.width*.5f
+                drawLine(Cyan,Offset(bx-42f,25f),Offset(bx-32f,size.height-24f),strokeWidth=4.dp.toPx())
+                drawLine(Cyan,Offset(bx+42f,25f),Offset(bx+32f,size.height-24f),strokeWidth=4.dp.toPx())
+                drawLine(Cyan,Offset(bx-32f,size.height-24f),Offset(bx+32f,size.height-24f),strokeWidth=4.dp.toPx())
+                drawRect(Color(0xFF7A52D7).copy(alpha=.65f),Offset(bx-30f,mid),androidx.compose.ui.geometry.Size(60f,size.height*.33f))
+                repeat(7){i->val x=bx-23f+(i%3)*22f;val y=size.height-35f-((phase*70f+i*17f)%75f);drawCircle(Color.White.copy(alpha=.8f),3.dp.toPx(),Offset(x,y))}
+            }
+            "motion","measurement","mechanics","fluid" -> {
+                drawLine(Color.White.copy(alpha=.4f),Offset(25f,size.height-25f),Offset(size.width-20f,size.height-25f),strokeWidth=2.dp.toPx())
+                drawLine(Color.White.copy(alpha=.4f),Offset(25f,18f),Offset(25f,size.height-25f),strokeWidth=2.dp.toPx())
+                val path=Path().apply{moveTo(25f,size.height-25f);lineTo(size.width*.22f,size.height*.74f);lineTo(size.width*.45f,size.height*.53f);lineTo(size.width*.72f,size.height*.31f);lineTo(size.width*.91f,size.height*.18f)}
+                drawPath(path,Cyan,style=Stroke(3.dp.toPx()))
+                drawCircle(Mint,6.dp.toPx(),Offset(25f+(size.width-45f)*control,size.height-25f-(size.height-50f)*control))
+            }
+            else -> {
+                val w=size.width*.42f
+                drawRoundRect(Cyan.copy(alpha=.35f),Offset(size.width/2-w,25f),androidx.compose.ui.geometry.Size(w*2,size.height-50f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(18f),style=Stroke(3.dp.toPx()))
+                drawCircle(Purple,19.dp.toPx(),Offset(size.width/2,mid))
+            }
+        }
+    }
+}
+
+private fun simResult(kind:String,value:Float):String = when(kind) {
+    "circuit" -> { val voltage=1f+value*11f; val current=voltage/12f; "Voltage ${"%.1f".format(voltage)} V  ·  Current ${"%.3f".format(current)} A (R = 12 Ω)" }
+    "pendulum" -> { val length=.3+value*1.5; "Length ${"%.2f".format(length)} m  ·  Period ${"%.2f".format(2*PI*sqrt(length/9.81))} s" }
+    "wave" -> "Frequency ${(100+value*900).toInt()} Hz  ·  Amplitude ${"%.2f".format(value)}"
+    "optics" -> "Incident angle ${(10+value*70).toInt()}°  ·  Observe the refracted ray"
+    "chemistry","titration" -> "Added reagent ${"%.1f".format(value*10)} mL  ·  Observe the indicator change"
+    "biology","molecule" -> "Magnification ${(40+value*360).toInt()}×  ·  Inspect the model"
+    else -> "Control setting: ${(value*100).toInt()}%  ·  Compare the live observation"
+}
+
+@Composable
+private fun FriendsScreen(database:StudyVerseDatabase,currentName:String,userId:String,token:String,isDemo:Boolean) {
+    var search by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<RemoteStudent>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<RemoteStudent?>(null) }
+    var openedGroup by remember { mutableStateOf<StudyGroup?>(null) }
+    if(selected!=null) {
+        DirectChatScreen(selected!!,userId,token){selected=null}
+        return
+    }
+    if(openedGroup!=null) {
+        LocalGroupChat(database,openedGroup!!,currentName){openedGroup=null}
+        return
+    }
+    PageFrame {
+        PageHeading("Friends","Find classmates by their unique username")
+        Spacer(Modifier.height(16.dp))
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Default.Search,null,tint=Mint)
+                Spacer(Modifier.width(8.dp))
+                Text("Find a study buddy",color=TextMain,fontWeight=FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(search,{search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Search @username")},leadingIcon={Text("@",color=Mint,fontWeight=FontWeight.Black)})
+            Spacer(Modifier.height(10.dp))
+            Button(onClick={
+                loading=true; message=""; error=false
+                performAsync(
+                    work={StudyVerseBackend.searchStudents(search,userId,token)},
+                    onResult={r->
+                        loading=false
+                        r.onSuccess{results=it;if(it.isEmpty())message="No matching username found."}
+                            .onFailure{error=true;message=it.message ?: "Search failed."}
+                    }
+                )
+            },modifier=Modifier.fillMaxWidth(),enabled=!isDemo && token.isNotBlank() && search.trim().length>=3 && !loading,shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)) {
+                Icon(Icons.Default.PersonSearch,null); Spacer(Modifier.width(8.dp)); Text(if(loading) "Searching…" else "Search students",fontWeight=FontWeight.ExtraBold)
+            }
+            if(isDemo || token.isBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Username search and cloud chat become available after Supabase sign-in is configured. Demo mode keeps chat on this device only.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+            }
+            if(message.isNotBlank()) Text(message,color=if(error)Pink else Mint,style=MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("STUDENT DIRECTORY",color=TextMuted,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp)
+        results.forEach { student ->
+            Card(Modifier.fillMaxWidth().padding(top=9.dp),shape=RoundedCornerShape(17.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple,Cyan))),contentAlignment=Alignment.Center) {
+                        Text(student.displayName.take(1).uppercase(),color=Void,fontWeight=FontWeight.Black,fontSize=18.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(student.displayName,color=TextMain,fontWeight=FontWeight.Bold)
+                        Text("@${student.username}  •  ${student.classLevel}",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick={
+                        loading=true;message=""
+                        performAsync(work={StudyVerseBackend.addFriend(userId,student.id,token)},onResult={r->
+                            loading=false
+                            r.onSuccess{selected=student}.onFailure{error=true;message=it.message ?: "Could not connect."}
+                        })
+                    }) { Icon(Icons.Default.ChatBubbleOutline,null,tint=Mint) }
+                }
+            }
+        }
+        if(results.isNotEmpty()) Text("Tap the chat icon to connect and start a direct conversation.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(22.dp))
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Local study rooms",color=TextMain,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold)
+            Spacer(Modifier.weight(1f)); Text("ON THIS DEVICE",color=TextMuted,fontSize=9.sp,fontWeight=FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        database.getGroups().forEach { group ->
+            Card(Modifier.fillMaxWidth().padding(bottom=8.dp).clickable{openedGroup=group},shape=RoundedCornerShape(16.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Icon(Icons.Default.Groups,null,tint=Purple,modifier=Modifier.size(25.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(group.title,color=TextMain,fontWeight=FontWeight.Bold)
+                        Text(group.description,color=TextMuted,style=MaterialTheme.typography.bodySmall,maxLines=2)
+                    }
+                    Icon(Icons.Default.ChevronRight,null,tint=TextMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectChatScreen(student:RemoteStudent,userId:String,token:String,onBack:()->Unit) {
+    var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    fun refreshMessages() {
+        busy=true
+        performAsync(work={StudyVerseBackend.getMessages(userId,student.id,token)},onResult={r->
+            busy=false;r.onSuccess{messages=it}.onFailure{status=it.message ?: "Could not load messages."}
+        })
+    }
+    LaunchedEffect(student.id){refreshMessages()}
+    Column(Modifier.fillMaxSize().background(Void).padding(14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=TextMain)}
+            Column(Modifier.weight(1f)) {
+                Text(student.displayName,color=TextMain,fontWeight=FontWeight.Bold)
+                Text("@${student.username}  •  Direct chat",color=Mint,style=MaterialTheme.typography.labelSmall)
+            }
+            IconButton(onClick={refreshMessages()}){Icon(Icons.Default.Refresh,null,tint=TextMuted)}
+        }
+        HorizontalDivider(color=Color.White.copy(alpha=.08f))
+        if(status.isNotBlank()) Text(status,color=Pink,style=MaterialTheme.typography.bodySmall)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            items(messages){ msg ->
+                val mine=msg.senderId==userId
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start) {
+                    Surface(color=if(mine)Color(0xFF294C55) else Panel2,shape=RoundedCornerShape(18.dp)) {
+                        Text(msg.body,Modifier.widthIn(max=280.dp).padding(12.dp),color=TextMain)
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Write a message…")},maxLines=4,shape=RoundedCornerShape(18.dp))
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(onClick={
+                val text=draft.trim(); if(text.isNotEmpty()){
+                    busy=true;draft=""
+                    performAsync(work={StudyVerseBackend.sendMessage(userId,student.id,text,token);StudyVerseBackend.getMessages(userId,student.id,token)},onResult={r->
+                        busy=false;r.onSuccess{messages=it}.onFailure{status=it.message ?: "Message could not be sent."}
+                    })
+                }
+            },enabled=draft.isNotBlank()&&!busy,colors=IconButtonDefaults.filledIconButtonColors(containerColor=Mint,contentColor=Void)){Icon(Icons.Default.Send,null)}
+        }
+        if(busy) Text("Syncing…",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun LocalGroupChat(database:StudyVerseDatabase,group:StudyGroup,currentName:String,onBack:()->Unit) {
+    var draft by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
+    val messages=remember(refresh,group.id){database.getMessages(group.id)}
+    Column(Modifier.fillMaxSize().background(Void).padding(14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=TextMain)}
+            Column {
+                Text(group.title,color=TextMain,fontWeight=FontWeight.Bold)
+                Text("Local sample room · offline",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+            }
+        }
+        HorizontalDivider(color=Color.White.copy(alpha=.08f))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            items(messages){ msg ->
+                val mine=msg.sender==currentName
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start) {
+                    Surface(color=if(mine)Color(0xFF294C55) else Panel2,shape=RoundedCornerShape(16.dp)) {
+                        Column(Modifier.widthIn(max=280.dp).padding(12.dp)) {
+                            if(!mine) Text(msg.sender,color=Mint,style=MaterialTheme.typography.labelSmall)
+                            Text(msg.body,color=TextMain)
+                        }
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Write a message…")},maxLines=3)
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(onClick={if(draft.isNotBlank()){database.sendMessage(group.id,currentName,draft.trim());draft="";refresh++}},enabled=draft.isNotBlank(),colors=IconButtonDefaults.filledIconButtonColors(containerColor=Mint,contentColor=Void)){Icon(Icons.Default.Send,null)}
+        }
+    }
+}
+
+@Composable
+private fun NotesScreen(database:StudyVerseDatabase,author:String) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var savedOnly by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val notes=remember(query,savedOnly,refresh){database.getNotes(query,savedOnly)}
+    PageFrame {
+        PageHeading("My Notes","Keep important ideas close") {
+            IconButton(onClick={showEditor=true}) { Icon(Icons.Default.AddCircle,null,tint=Mint,modifier=Modifier.size(31.dp)) }
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Search your notes")},leadingIcon={Icon(Icons.Default.Search,null)})
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            FilterChip(selected=!savedOnly,onClick={savedOnly=false},label={Text("All")})
+            Spacer(Modifier.width(8.dp)); FilterChip(selected=savedOnly,onClick={savedOnly=true},label={Text("Saved")})
+            Spacer(Modifier.weight(1f)); Text("${notes.size} notes",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+        }
+        Spacer(Modifier.height(12.dp))
+        notes.forEach { note ->
+            Card(Modifier.fillMaxWidth().padding(bottom=9.dp),shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(note.title,color=TextMain,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+                    Text("${note.subject}  •  ${note.chapter}",color=Mint,style=MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(8.dp)); Text(note.content,color=TextMuted)
+                    Text("Saved by ${note.author}",color=TextMuted,style=MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={database.setSaved(note.id,!note.saved);refresh++}){Icon(if(note.saved)Icons.Default.Bookmark else Icons.Default.BookmarkBorder,null,tint=Mint)}
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick={database.deleteNote(note.id);refresh++}){Icon(Icons.Default.DeleteOutline,null,tint=Pink)}
+                        IconButton(onClick={
+                            val intent=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_SUBJECT,note.title);putExtra(Intent.EXTRA_TEXT,"${note.title}\n${note.content}")}
+                            context.startActivity(Intent.createChooser(intent,"Share note"))
+                        }){Icon(Icons.Default.Share,null,tint=TextMuted)}
+                    }
+                }
+            }
+        }
+        if(notes.isEmpty()) GlassPanel(Modifier.fillMaxWidth()) { Text("Nothing here yet. Add your first study note with the + button.",color=TextMuted) }
+    }
+    if(showEditor) NoteEditorDialog(
+        onDismiss={showEditor=false},
+        onSave={title,subject,chapter,body->database.addNote(title,subject,chapter,body,author);showEditor=false;refresh++}
     )
+}
+
+@Composable
+private fun NoteEditorDialog(onDismiss:()->Unit,onSave:(String,String,String,String)->Unit) {
+    var title by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("Science") }
+    var chapter by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("New study note")},text={
+        Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState())) {
+            OutlinedTextField(title,{title=it},label={Text("Title")},singleLine=true)
+            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                listOf("Science","Physics","Chemistry","Biology","Mathematics").forEach { FilterChip(selected=subject==it,onClick={subject=it},label={Text(it)}) }
+            }
+            OutlinedTextField(chapter,{chapter=it},label={Text("Chapter")},singleLine=true)
+            OutlinedTextField(body,{body=it},label={Text("Your notes")},minLines=4)
+        }
+    },confirmButton={Button(onClick={onSave(title,subject,chapter,body)},enabled=title.isNotBlank()&&chapter.isNotBlank()&&body.isNotBlank()){Text("Save note")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+}
+
+@Composable
+private fun ProfileSheet(name:String,username:String,grade:String,isDemo:Boolean,onSignOut:()->Unit,onClose:()->Unit) {
+    AlertDialog(onDismissRequest=onClose,title={Text("Your profile")},text={
+        Column {
+            Text(name,color=TextMain,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+            Text("@$username",color=Mint)
+            Text(grade,color=TextMuted)
+            Spacer(Modifier.height(8.dp))
+            Text(if(isDemo)"Demo profile · data stays on this phone" else "Connected student account",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        }
+    },confirmButton={TextButton(onClick=onClose){Text("Close")}},dismissButton={TextButton(onClick=onSignOut){Text("Sign out",color=Pink)}})
 }
