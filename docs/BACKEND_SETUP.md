@@ -16,7 +16,8 @@ The app has an in-app setup screen on the login page:
 2. Copy its Project URL and public publishable key from Project Settings → API Keys. The legacy anon JWT key is also supported.
 3. Open StudyVerse login and choose Connect StudyVerse cloud. Paste the URL and public key. This is stored on the device.
 4. In the Supabase SQL Editor, run the full backend/supabase/schema.sql file. For an existing StudyVerse database, you can run backend/supabase/migrations/20261210_studyverse_social_notes.sql after your earlier schema.
-5. In Authentication → Providers, enable Email OTP and configure the email template to include the one-time token ({{ .Token }}). Enable Phone OTP and configure an SMS provider before phone login can work.
+5. In Project Settings → API → Data API, confirm that the public schema is exposed. The SQL grants the required authenticated privileges, but the schema must also be available through the Data API.
+6. In Authentication → Providers, enable Email OTP and configure the email template to include the one-time token ({{ .Token }}). Enable Phone OTP and configure an SMS provider before phone login can work.
 
 The Android app only accepts a public publishable/anon key. Never paste a service-role or secret key into the app. Keep RLS enabled.
 

@@ -311,7 +311,7 @@ private fun StudyPostCard(
                     Spacer(Modifier.width(6.dp)); Text(if(post.likedByMe) "Liked" else "Like",color=if(post.likedByMe) NotesPink else NotesMuted,fontWeight=FontWeight.Bold)
                 }
                 TextButton(onClick={showComments=true},modifier=Modifier.weight(1f)) {
-                    Icon(Icons.Default.ModeCommentOutline,null,tint=NotesBlue)
+                    Icon(Icons.Default.ChatBubbleOutline,null,tint=NotesBlue)
                     Spacer(Modifier.width(6.dp)); Text("Comment",color=NotesBlue,fontWeight=FontWeight.Bold)
                 }
             }
@@ -378,10 +378,13 @@ private fun StudyPostCommentsDialog(post:StudyFeedPost,userId:String,token:Strin
 private fun compressStudyPhoto(context:Context,uri:Uri):ByteArray {
     val resolver=context.contentResolver
     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-    resolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,bounds)}
+    val boundsStream=resolver.openInputStream(uri)
         ?: throw IllegalStateException("The selected photo could not be opened.")
-    val maxDimension=max(bounds.outWidth,bounds.outHeight).coerceAtLeast(1)
-    val sample=maxOf(1,(maxDimension+1799)/1800)
+    boundsStream.use { BitmapFactory.decodeStream(it,null,bounds) }
+    if(bounds.outWidth<=0 || bounds.outHeight<=0) throw IllegalStateException("The selected photo format is not supported.")
+    val maxDimension=max(bounds.outWidth,bounds.outHeight)
+    var sample=1
+    while(maxDimension/sample>1800) sample*=2
     val bitmap=resolver.openInputStream(uri)?.use{
         BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})
     } ?: throw IllegalStateException("The selected photo could not be decoded.")
