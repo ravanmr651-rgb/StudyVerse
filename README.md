@@ -1,26 +1,28 @@
 # StudyVerse
 
-StudyVerse is an Android learning space with a premium animated UI, NCERT-linked learning library, practical simulations, notes and student community features.
+StudyVerse is an Android learning app for NCERT-linked learning, practical simulations and student collaboration.
 
-## Current build
+## v0.4.0
 
-- Android Kotlin + Jetpack Compose; min SDK 24.
-- Animated sign-in/onboarding UI for email OTP and phone OTP (Supabase Auth required).
-- Student profile: name, age, class and unique username.
-- Username-based student search and direct chat (Supabase configuration required).
-- Offline Demo Mode for exploring the app without a backend.
-- Science Lab with 45 practical/activity cards across Classes 9–12, interactive controls and a rotatable animated OpenGL ES workbench.
-- Local notes and sample study-room chat.
-- AI Doubt Solver / Tutor screen removed.
+- Premium animated StudyVerse home.
+- Email OTP / phone OTP authentication through Supabase Auth, with encrypted refreshable sessions.
+- Student profile setup: display name, age, class and unique username.
+- Username-based classmate discovery and direct chat.
+- Notes Feed for typed notes or handwritten-note photos, with likes, comments and unique view counts.
+- Private image storage with signed viewing URLs and row-level access policies.
+- Class 9–12 Discovery Lab with 45 starter practical/activity cards, three-stage workflows, interactive controls, graphs and experiment-specific rotatable OpenGL ES 3D scenes.
+- AI Doubt Solver / Tutor removed.
+
+## Cloud setup
+
+Use the login screen's Connect StudyVerse cloud option to enter the StudyVerse Supabase Project URL and public publishable/anon key. Then run the database schema at backend/supabase/schema.sql and configure Email OTP and a supported SMS provider for phone OTP. See the full setup guide at docs/BACKEND_SETUP.md.
+
+Never use a Supabase service-role/secret key in the Android app.
 
 ## Build
 
-GitHub Actions builds the debug APK on pushes to `main` and `feature/**` branches. Open the Actions run and download the `studyverse-debug-apk` artifact.
+GitHub Actions builds a debug APK on pushes to main and feature/** branches. Download the studyverse-debug-apk artifact from a successful run.
 
-## Cloud configuration
+## Scope
 
-See [backend setup](docs/BACKEND_SETUP.md). Do not commit secrets or a Supabase service-role key.
-
-## Scope note
-
-The initial 45 experiment cards are a chapter-linked starter catalogue, not a fully audited exhaustive list of every NCERT experiment or school practical for every book edition. The shared 3D workbench and controls are educational simulations, not a substitute for supervised lab procedures. Production rollout still needs curriculum audit, device testing, realtime messaging/push, moderation and accessibility review.
+The 45 experiment cards are a starter catalogue, not an exhaustive verified list of every NCERT activity in every edition. The 3D scenes are educational interactive simulations, not a replacement for supervised school-lab procedures. Realtime chat, push notifications, moderation tools and a complete edition-wise NCERT experiment audit remain future work.

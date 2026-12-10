@@ -91,10 +91,18 @@ private enum class StudyTab(val label: String) {
 private fun StudyVerseApp(database: StudyVerseDatabase) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("studyverse_profile", Context.MODE_PRIVATE) }
+    val secureSession = remember { StudyVerseSessionStore(context) }
+    remember { StudyVerseBackend.loadConfiguration(context) }
+    var cloudConfigRevision by remember { mutableIntStateOf(0) }
+    val cloudConfigured = remember(cloudConfigRevision) { StudyVerseBackend.isConfigured }
+    val legacyAccessToken = prefs.getString("access_token", "").orEmpty()
+    val savedAccessToken = remember { secureSession.get("access_token") ?: legacyAccessToken }
+    val savedRefreshToken = remember { secureSession.get("refresh_token").orEmpty() }
     var signedIn by remember { mutableStateOf(prefs.getBoolean("signed_in", false)) }
     var profileReady by remember { mutableStateOf(prefs.getBoolean("profile_ready", false)) }
     var isDemo by remember { mutableStateOf(prefs.getBoolean("demo_mode", false)) }
-    var accessToken by remember { mutableStateOf(prefs.getString("access_token", "") ?: "") }
+    var accessToken by remember { mutableStateOf(savedAccessToken) }
+    var refreshToken by remember { mutableStateOf(savedRefreshToken) }
     var userId by remember { mutableStateOf(prefs.getString("user_id", "") ?: "") }
     var loginIdentifier by remember { mutableStateOf(prefs.getString("login_identifier", "") ?: "") }
     var loginIsPhone by remember { mutableStateOf(prefs.getBoolean("login_is_phone", false)) }
@@ -107,6 +115,37 @@ private fun StudyVerseApp(database: StudyVerseDatabase) {
     var authMessage by remember { mutableStateOf("") }
     var authError by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        if (signedIn && !isDemo) {
+            if (refreshToken.isBlank()) {
+                secureSession.clear()
+                prefs.edit().remove("access_token").putBoolean("signed_in", false).putBoolean("profile_ready", false).apply()
+                signedIn = false
+                profileReady = false
+            } else {
+                performAsync(
+                    work = { StudyVerseBackend.refreshSession(refreshToken) },
+                    onResult = { result ->
+                        result.onSuccess { session ->
+                            accessToken = session.accessToken
+                            refreshToken = session.refreshToken
+                            secureSession.save(session.accessToken, session.refreshToken)
+                            userId = session.userId
+                        }.onFailure {
+                            secureSession.clear()
+                            prefs.edit().putBoolean("signed_in", false).putBoolean("profile_ready", false).apply()
+                            signedIn = false
+                            profileReady = false
+                            accessToken = ""
+                            refreshToken = ""
+                        }
+                    }
+                )
+            }
+        }
+        if (legacyAccessToken.isNotBlank()) prefs.edit().remove("access_token").apply()
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Mint, secondary = Purple, tertiary = Cyan,
@@ -116,8 +155,15 @@ private fun StudyVerseApp(database: StudyVerseDatabase) {
     ) {
         when {
             !signedIn -> LoginScreen(
-                configured = StudyVerseBackend.isConfigured,
+                configured = cloudConfigured,
                 otpSent = otpSent, busy = authBusy, message = authMessage, error = authError,
+                onSaveConfig = { url, key ->
+                    StudyVerseBackend.saveConfiguration(context, url, key)
+                    cloudConfigRevision++
+                    authMessage = "Cloud project connected on this device."
+                    authError = false
+                },
+                onResetOtp = { otpSent = false; authMessage = ""; authError = false },
                 onSendOtp = { identifier, isPhone ->
                     authBusy = true; authMessage = ""; authError = false
                     performAsync(
@@ -144,7 +190,11 @@ private fun StudyVerseApp(database: StudyVerseDatabase) {
                         onResult = { result ->
                             authBusy = false
                             result.onSuccess { (session, profile) ->
-                                accessToken = session.accessToken; userId = session.userId; isDemo = false
+                                accessToken = session.accessToken
+                                refreshToken = session.refreshToken
+                                secureSession.save(session.accessToken, session.refreshToken)
+                                userId = session.userId
+                                isDemo = false
                                 signedIn = true
                                 val existing = profile != null && profile.optString("username").isNotBlank()
                                 profileReady = existing
@@ -156,7 +206,7 @@ private fun StudyVerseApp(database: StudyVerseDatabase) {
                                 }
                                 prefs.edit()
                                     .putBoolean("signed_in", true).putBoolean("profile_ready", existing).putBoolean("demo_mode", false)
-                                    .putString("access_token", accessToken).putString("user_id", userId)
+                                    .remove("access_token").putString("user_id", userId)
                                     .putString("display_name", displayName).putString("username", username)
                                     .putInt("age", age).putString("class_level", grade).apply()
                             }.onFailure { authError = true; authMessage = it.message ?: "Verification failed." }
@@ -174,7 +224,7 @@ private fun StudyVerseApp(database: StudyVerseDatabase) {
                 initialName = displayName, initialAge = age, initialGrade = grade, initialUsername = username,
                 onSave = { name, newAge, newGrade, newUsername ->
                     authBusy = true; authMessage = ""; authError = false
-                    val session = StudyVerseSession(userId, accessToken, if (!loginIsPhone) loginIdentifier else null, if (loginIsPhone) loginIdentifier else null)
+                    val session = StudyVerseSession(userId, accessToken, refreshToken, if (!loginIsPhone) loginIdentifier else null, if (loginIsPhone) loginIdentifier else null)
                     if (isDemo) {
                         saveLocalProfile(prefs, name, newAge, newGrade, newUsername)
                         displayName = name; age = newAge; grade = newGrade; username = newUsername
@@ -199,8 +249,11 @@ private fun StudyVerseApp(database: StudyVerseDatabase) {
                 database = database, prefs = prefs, displayName = displayName, username = username,
                 grade = grade, isDemo = isDemo, userId = userId, token = accessToken,
                 onSignOut = {
+                    val tokenToRevoke = accessToken
+                    performAsync(work={StudyVerseBackend.signOut(tokenToRevoke)},onResult={})
+                    secureSession.clear()
                     prefs.edit().clear().apply()
-                    signedIn = false; profileReady = false; isDemo = false; accessToken = ""; userId = ""
+                    signedIn = false; profileReady = false; isDemo = false; accessToken = ""; refreshToken = ""; userId = ""
                     otpSent = false; authMessage = ""; displayName = ""; username = ""
                 }
             )
@@ -244,9 +297,14 @@ private fun Starfield(modifier: Modifier = Modifier) {
 @Composable
 private fun LoginScreen(
     configured: Boolean, otpSent: Boolean, busy: Boolean, message: String, error: Boolean,
+    onSaveConfig: (String, String) -> Unit, onResetOtp: () -> Unit,
     onSendOtp: (String, Boolean) -> Unit, onVerify: (String) -> Unit, onDemo: () -> Unit
 ) {
     var usePhone by remember { mutableStateOf(false) }
+    var showCloudSetup by remember { mutableStateOf(false) }
+    var cloudUrl by remember { mutableStateOf("") }
+    var cloudKey by remember { mutableStateOf("") }
+    var cloudSetupError by remember { mutableStateOf("") }
     var identifier by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     val pulse by rememberInfiniteTransition(label = "loginPulse").animateFloat(
@@ -303,7 +361,10 @@ private fun LoginScreen(
                     Button(onClick={onVerify(code)},modifier=Modifier.fillMaxWidth().height(54.dp),enabled=!busy && code.length>=4,shape=RoundedCornerShape(17.dp),colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)) {
                         Text(if(busy) "Verifying…" else "Verify & sign in",fontWeight=FontWeight.ExtraBold)
                     }
-                    TextButton(onClick={code="";}) { Text("Edit code") }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        TextButton(onClick={code="";onResetOtp()}) { Text("Change email / phone") }
+                        TextButton(onClick={onSendOtp(identifier,usePhone); code=""},enabled=!busy) { Text("Resend code") }
+                    }
                 }
                 if(message.isNotBlank()) {
                     Spacer(Modifier.height(10.dp))
@@ -311,9 +372,15 @@ private fun LoginScreen(
                 }
                 if(!configured) {
                     Spacer(Modifier.height(14.dp))
-                    Text("Cloud sign-in needs the StudyVerse Supabase URL + public anon key. Use Demo Mode to preview the app until those are configured.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                    Text("Connect your StudyVerse cloud project to enable verified accounts, student search, shared notes and online chat.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
                 } else {
-                    Text("Phone OTP needs an SMS provider; email OTP needs an email provider enabled in Supabase.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                    Text("Email OTP and SMS OTP are verified by Supabase Auth. Your session is encrypted and refreshed automatically.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                }
+            }
+            if(!configured) {
+                Spacer(Modifier.height(13.dp))
+                OutlinedButton(onClick={showCloudSetup=true},modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(15.dp),border=androidx.compose.foundation.BorderStroke(1.dp,NotesBlueCompat)) {
+                    Icon(Icons.Default.CloudSync,null,tint=Cyan); Spacer(Modifier.width(8.dp)); Text("Connect StudyVerse cloud",color=Color.White,fontWeight=FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -325,7 +392,34 @@ private fun LoginScreen(
             Spacer(Modifier.height(32.dp))
         }
     }
+    if(showCloudSetup) {
+        AlertDialog(
+            onDismissRequest={showCloudSetup=false},
+            title={Text("Connect your Supabase project")},
+            text={
+                Column {
+                    Text("Paste the Project URL and the public publishable key from your StudyVerse Supabase project.",color=Muted)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(cloudUrl,{cloudUrl=it},modifier=Modifier.fillMaxWidth(),label={Text("Project URL")},placeholder={Text("https://your-project.supabase.co")},singleLine=true)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(cloudKey,{cloudKey=it},modifier=Modifier.fillMaxWidth(),label={Text("Publishable / anon key")},singleLine=true)
+                    if(cloudSetupError.isNotBlank()) Text(cloudSetupError,color=Pink,style=MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Never paste a service-role or secret key here.",color=Muted,style=MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton={
+                TextButton(onClick={
+                    runCatching { onSaveConfig(cloudUrl,cloudKey); showCloudSetup=false }
+                        .onFailure { cloudSetupError=it.message ?: "Could not save this project." }
+                }) { Text("Connect",color=Mint) }
+            },
+            dismissButton={TextButton(onClick={showCloudSetup=false}){Text("Cancel")}}
+        )
+    }
 }
+
+private val NotesBlueCompat = Color(0xFF66C7FF)
 
 private fun Modifier.scaleSafe(scale: Float): Modifier = this.then(Modifier.graphicsLayerCompat(scale))
 
@@ -427,9 +521,9 @@ private fun MainStudyApp(
                 when(active) {
                     StudyTab.HOME -> HomeScreen(displayName,username,grade,isDemo,{tab=it},{showProfile=true})
                     StudyTab.LEARN -> LibraryScreen(grade)
-                    StudyTab.LAB -> ScienceLabScreen()
+                    StudyTab.LAB -> ScienceLabProScreen()
                     StudyTab.CHAT -> FriendsScreen(database,displayName,userId,token,isDemo)
-                    StudyTab.NOTES -> NotesScreen(database,displayName)
+                    StudyTab.NOTES -> StudyVerseSocialNotesScreen(displayName,username,userId,token,isDemo)
                 }
             }
             if(showProfile) ProfileSheet(displayName,username,grade,isDemo,onSignOut){showProfile=false}
@@ -459,63 +553,103 @@ private fun HomeScreen(
     name:String, username:String, grade:String, isDemo:Boolean,
     onNavigate:(StudyTab)->Unit, onProfile:()->Unit
 ) {
-    val glow by rememberInfiniteTransition(label="homeGlow").animateFloat(.15f,.42f,infiniteRepeatable(tween(2800),RepeatMode.Reverse),label="glow")
+    val glow by rememberInfiniteTransition(label="homeAurora").animateFloat(
+        .12f,.42f,infiniteRepeatable(tween(2600, easing=FastOutSlowInEasing),RepeatMode.Reverse),label="auroraGlow"
+    )
     PageFrame {
-        PageHeading("StudyVerse","Your universe of discovery") {
-            Box(Modifier.size(46.dp).clip(CircleShape).background(Panel2).clickable(onClick=onProfile),contentAlignment=Alignment.Center) {
-                Text(name.take(1).uppercase(),color=Mint,fontWeight=FontWeight.Black,fontSize=20.sp)
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("STUDYVERSE",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=2.sp)
+                Text("Your world of learning.",color=TextMain,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Black)
+                Text("Discover more. Build your future.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+            }
+            Box(
+                Modifier.size(49.dp).shadow(12.dp,CircleShape)
+                    .clip(CircleShape).background(Brush.linearGradient(listOf(Purple,Cyan,Mint)))
+                    .clickable(onClick=onProfile),
+                contentAlignment=Alignment.Center
+            ) {
+                Text(name.take(1).uppercase(),color=Void,fontWeight=FontWeight.Black,fontSize=21.sp)
             }
         }
         Spacer(Modifier.height(20.dp))
-        Box(Modifier.fillMaxWidth().shadow(18.dp,RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF34246D),Color(0xFF123B55),Color(0xFF12243B)))).padding(20.dp)) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min=220.dp)
+                .shadow(22.dp,RoundedCornerShape(29.dp))
+                .clip(RoundedCornerShape(29.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF34206D),Color(0xFF123F60),Color(0xFF0B253A))))
+                .padding(20.dp)
+        ) {
             Canvas(Modifier.matchParentSize()) {
-                drawCircle(Cyan.copy(alpha=glow),radius=size.width*.44f,center=Offset(size.width*.92f,size.height*.05f))
-                drawCircle(Purple.copy(alpha=glow*.7f),radius=size.width*.30f,center=Offset(size.width*.05f,size.height*.98f))
+                drawCircle(Cyan.copy(alpha=glow),radius=size.width*.40f,center=Offset(size.width*.94f,size.height*.10f))
+                drawCircle(Purple.copy(alpha=glow*.75f),radius=size.width*.31f,center=Offset(size.width*.08f,size.height*.96f))
+                drawCircle(Mint.copy(alpha=glow*.23f),radius=size.width*.18f,center=Offset(size.width*.78f,size.height*.87f),style=Stroke(2.dp.toPx()))
             }
             Column {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Surface(color=Mint.copy(alpha=.17f),shape=RoundedCornerShape(50.dp)) { Text(if(isDemo) "DEMO PROFILE" else "YOUR LEARNING SPACE",Modifier.padding(horizontal=10.dp,vertical=6.dp),color=Mint,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp) }
-                    Spacer(Modifier.weight(1f)); Icon(Icons.Default.AutoAwesome,null,tint=Color(0xFFFFD88A),modifier=Modifier.size(26.dp))
+                    Surface(color=Mint.copy(alpha=.16f),shape=RoundedCornerShape(50.dp)) {
+                        Text(if(isDemo) "EXPLORER MODE" else "STUDENT SPACE",Modifier.padding(horizontal=10.dp,vertical=6.dp),color=Mint,fontSize=9.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Default.AutoAwesome,null,tint=Color(0xFFFFD88A),modifier=Modifier.size(25.dp))
                 }
-                Spacer(Modifier.height(16.dp))
-                Text("Hey, ${name.ifBlank{"Explorer"}} 👋",color=TextMain,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black)
-                Text("$grade  •  @${username.ifBlank{"student"}}",color=Color.White.copy(alpha=.72f))
-                Spacer(Modifier.height(12.dp))
-                Text("Curiosity looks good on you.",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Medium)
                 Spacer(Modifier.height(18.dp))
-                Button(onClick={onNavigate(StudyTab.LAB)},shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)) {
-                    Icon(Icons.Default.Science,null); Spacer(Modifier.width(8.dp)); Text("Enter Science Lab",fontWeight=FontWeight.ExtraBold)
+                Text("Welcome back,",color=Color.White.copy(alpha=.78f),fontSize=13.sp,fontWeight=FontWeight.Medium)
+                Text(name.ifBlank { "Explorer" },color=TextMain,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Black)
+                Text(grade+"   •   @"+username.ifBlank { "student" },color=Color.White.copy(alpha=.75f),fontWeight=FontWeight.Medium)
+                Spacer(Modifier.height(15.dp))
+                Text("Curiosity is your superpower.",color=Color.White,fontWeight=FontWeight.SemiBold)
+                Spacer(Modifier.height(17.dp))
+                Button(
+                    onClick={onNavigate(StudyTab.LAB)},
+                    shape=RoundedCornerShape(15.dp),
+                    colors=ButtonDefaults.buttonColors(containerColor=Mint,contentColor=Void)
+                ) {
+                    Icon(Icons.Default.Science,null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Enter the Discovery Lab",fontWeight=FontWeight.ExtraBold)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.ArrowForward,null,modifier=Modifier.size(17.dp))
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(23.dp))
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("Your study universe",color=TextMain,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold)
-            Spacer(Modifier.weight(1f)); Text("EXPLORE",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)
+            Text("Explore your universe",color=TextMain,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.ExtraBold)
+            Spacer(Modifier.weight(1f))
+            Text("5 SPACES",color=Mint,fontSize=9.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(11.dp))
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            QuickTile("NCERT Library","Chapters & topics",Icons.Default.MenuBook,Color(0xFF67C7FF),Modifier.weight(1f)){onNavigate(StudyTab.LEARN)}
-            QuickTile("3D Science Lab","Hands-on experiments",Icons.Default.Science,Color(0xFF65F0D0),Modifier.weight(1f)){onNavigate(StudyTab.LAB)}
+            QuickTile("NCERT Library","Class 9–12 chapters",Icons.Default.MenuBook,Color(0xFF67C7FF),Modifier.weight(1f)){onNavigate(StudyTab.LEARN)}
+            QuickTile("Discovery Lab","Interactive 3D practicals",Icons.Default.Science,Color(0xFF65F0D0),Modifier.weight(1f)){onNavigate(StudyTab.LAB)}
         }
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            QuickTile("Friends Chat","Find by username",Icons.Default.Forum,Color(0xFFFF89B8),Modifier.weight(1f)){onNavigate(StudyTab.CHAT)}
-            QuickTile("My Notes","Save your learning",Icons.Default.EditNote,Color(0xFFFFCF74),Modifier.weight(1f)){onNavigate(StudyTab.NOTES)}
+            QuickTile("Friends","Find your study circle",Icons.Default.Forum,Color(0xFFFF89B8),Modifier.weight(1f)){onNavigate(StudyTab.CHAT)}
+            QuickTile("Notes Feed","Post notes & photos",Icons.Default.EditNote,Color(0xFFFFCF74),Modifier.weight(1f)){onNavigate(StudyTab.NOTES)}
         }
-        Spacer(Modifier.height(18.dp))
-        Text("Made for curious minds",color=TextMain,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-        GlassPanel(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Icon(Icons.Default.Lightbulb,null,tint=Color(0xFFFFCF74),modifier=Modifier.size(28.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Learn by doing",color=TextMain,fontWeight=FontWeight.Bold)
-                    Text("Assemble virtual apparatus, change values and discover what happens.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            color=Panel,shape=RoundedCornerShape(21.dp),
+            border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.06f)),
+            modifier=Modifier.fillMaxWidth()
+        ) {
+            Row(Modifier.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Purple.copy(alpha=.35f),Cyan.copy(alpha=.22f)))),contentAlignment=Alignment.Center) {
+                    Icon(Icons.Default.Lightbulb,null,tint=Color(0xFFFFD27B),modifier=Modifier.size(25.dp))
                 }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Learn by doing",color=TextMain,fontWeight=FontWeight.ExtraBold)
+                    Text("Assemble, explore, observe and share your discoveries.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.Default.ChevronRight,null,tint=TextMuted)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        if(isDemo) Text("Demo mode: your profile, notes and sample chats stay on this phone. Cloud sign-in is needed for friend search and cross-device messaging.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        if(isDemo) {
+            Spacer(Modifier.height(10.dp))
+            Text("Demo mode: cloud login is needed for verified student accounts, shared notes and real friend chat.",color=TextMuted,style=MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

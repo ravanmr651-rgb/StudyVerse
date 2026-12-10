@@ -1,42 +1,49 @@
-# StudyVerse cloud setup (v0.3.0)
+# StudyVerse v0.4.0 — cloud setup
 
-The Android app works in Demo Mode without cloud credentials. Demo Mode keeps the profile, notes and sample room messages on the device; it does not authenticate users, discover real students or deliver messages across phones.
+## What is new in this build
 
-## 1. Create a Supabase project
+- Premium updated home experience and a redesigned three-stage Discovery Lab.
+- Experiment-aware OpenGL ES workbench scenes for circuits, optics, chemistry, titration, pendulum, cells, molecules, waves, measurement and mechanics.
+- Notes Feed: write notes or attach a photo of handwritten notes, browse classmate posts, like, comment and see unique student views.
+- Supabase email OTP and phone OTP sign-in, student profile onboarding, encrypted refreshable sessions and sign-out.
+- Username directory and friend direct messages remain available after cloud setup.
 
-1. Create a Supabase project.
-2. Open **Project Settings → API** and copy the Project URL and public anon/publishable key.
-3. Add these values to the GitHub repository as Actions secrets:
-   - `STUDYVERSE_SUPABASE_URL`
-   - `STUDYVERSE_SUPABASE_ANON_KEY`
-4. Run `backend/supabase/schema.sql` in the Supabase SQL Editor.
+## Connect the StudyVerse cloud project
 
-The public anon key is designed for client use; never put a service-role key in the Android app. Keep Row Level Security enabled.
+The app has an in-app setup screen on the login page:
 
-## 2. Configure authentication
+1. Create or select a dedicated StudyVerse Supabase project. Do not use an unrelated project's credentials.
+2. Copy its Project URL and public publishable key from Project Settings → API Keys. The legacy anon JWT key is also supported.
+3. Open StudyVerse login and choose Connect StudyVerse cloud. Paste the URL and public key. This is stored on the device.
+4. In the Supabase SQL Editor, run the full backend/supabase/schema.sql file. For an existing StudyVerse database, you can run backend/supabase/migrations/20261210_studyverse_social_notes.sql after your earlier schema.
+5. In Authentication → Providers, enable Email OTP and configure the email template to include the one-time token ({{ .Token }}). Enable Phone OTP and configure an SMS provider before phone login can work.
 
-In **Authentication → Providers**, enable Email and Phone as required.
+The Android app only accepts a public publishable/anon key. Never paste a service-role or secret key into the app. Keep RLS enabled.
 
-- Email OTP: configure the email provider/template and set the desired OTP expiry/rate limits.
-- Phone OTP: configure an SMS provider (for example, a supported provider in Supabase Auth) and verify the sender configuration.
+## How login works
 
-A phone number or email cannot complete sign-in until the matching provider is enabled and configured. The UI sends a one-time code and verifies it; passwords are not stored by StudyVerse.
+- Students enter an email address or phone number and receive an OTP.
+- Supabase verifies the OTP and returns an access token plus refresh token.
+- Tokens are encrypted using Android Keystore AES-GCM and refreshed at app startup.
+- The student then sets display name, age, class and a unique username.
+- Sign out calls Supabase logout and clears the local encrypted session.
 
-## 3. Build with cloud config
+Email OTP is passwordless email verification, not Google OAuth. Phone OTP needs an SMS provider configured in Supabase.
 
-For local Gradle builds use either environment variables or Gradle project properties:
+## Notes Feed and photo access
 
-```properties
-STUDYVERSE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-STUDYVERSE_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
-```
+- Notes are text posts, image posts, or a combination.
+- Note images are compressed on-device and limited to 5 MB.
+- Images are uploaded to a private studyverse-notes bucket. Authenticated students receive signed links to view them.
+- Likes are unique per student/post pair. Comments are stored with the author's profile. Views are counted once per signed-in student per post, not on every refresh.
+- RLS policies ensure each student can only create likes, comments and views as their own account, and upload/delete photos only in their own Storage folder.
 
-Do not commit local `local.properties`, private credentials or service-role keys. For GitHub Actions, add the two secrets above and map them into the workflow environment for the Gradle build step.
+## Science Lab
 
-## 4. Friends and chat
+The Discovery Lab groups practicals by class and subject. Each experiment has Build, Experiment and Observe phases, an apparatus checklist, procedure, adjustable experiment controls, a live graph and an experiment-specific rotatable OpenGL ES 3D workbench scene.
 
-After authentication, students create a profile with a unique username. The directory searches usernames and direct messages are restricted to accepted friend pairs by database policy. The current app refreshes a conversation when opening or sending a message; realtime subscriptions and push notifications are not included yet.
+The catalogue currently contains 45 starter practical/activity cards mapped to NCERT topics and senior-secondary practical themes. It is not yet an edition-by-edition verified exhaustive inventory of every experiment in all NCERT books/manuals. The 3D models and controls are interactive educational simulations, not validated digital twins of full physical apparatus. Students must follow teacher instructions for physical experiments.
 
-## 5. Science Lab scope
+## Build
 
-The initial build includes 45 practical/activity cards across Classes 9–12, with chapter context, objective, materials, procedure, observation and safety notes. The cards are based on NCERT topic/practical themes; they are not yet a verified exhaustive inventory of every activity in every textbook/manual edition. Each card includes a rotatable animated 3D workbench and an interactive simulation control. The workbench is a common illustrative scene; experiment-specific apparatus physics, measurement precision and teacher-reviewed procedures need further development and validation.
+GitHub Actions builds the APK on pushes to feature/**. Download the studyverse-debug-apk artifact from the successful run.
