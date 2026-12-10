@@ -398,14 +398,14 @@ private fun LoginScreen(
             title={Text("Connect your Supabase project")},
             text={
                 Column {
-                    Text("Paste the Project URL and the public publishable key from your StudyVerse Supabase project.",color=Muted)
+                    Text("Paste the Project URL and the public publishable key from your StudyVerse Supabase project.",color=TextMuted)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(cloudUrl,{cloudUrl=it},modifier=Modifier.fillMaxWidth(),label={Text("Project URL")},placeholder={Text("https://your-project.supabase.co")},singleLine=true)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(cloudKey,{cloudKey=it},modifier=Modifier.fillMaxWidth(),label={Text("Publishable / anon key")},singleLine=true)
                     if(cloudSetupError.isNotBlank()) Text(cloudSetupError,color=Pink,style=MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    Text("Never paste a service-role or secret key here.",color=Muted,style=MaterialTheme.typography.labelSmall)
+                    Text("Never paste a service-role or secret key here.",color=TextMuted,style=MaterialTheme.typography.labelSmall)
                 }
             },
             confirmButton={
